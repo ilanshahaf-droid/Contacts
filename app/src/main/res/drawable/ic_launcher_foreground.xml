@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- card -->
-    <path android:fillColor="#260A1F66" android:pathData="M33,32h42a8,8 0,0 1,8 8v34a8,8 0,0 1,-8 8h-42a8,8 0,0 1,-8 -8v-34a8,8 0,0 1,8 -8z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M32,30h42a8,8 0,0 1,8 8v34a8,8 0,0 1,-8 8h-42a8,8 0,0 1,-8 -8v-34a8,8 0,0 1,8 -8z" />
+    <!-- soft shadow -->
+    <path android:fillColor="#33082A7A" android:pathData="M54,46.5m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path android:fillColor="#33082A7A" android:pathData="M33,77.5v-2.5c0,-8.5 9.4,-13.5 21,-13.5s21,5 21,13.5v2.5a3.5,3.5 0,0 1,-3.5 3.5h-35a3.5,3.5 0,0 1,-3.5 -3.5z" />
     <!-- person -->
-    <path android:fillColor="#FF3D63FF" android:pathData="M53,52m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
-    <path android:fillColor="#FF3D63FF" android:pathData="M38,72c0,-7 7,-11 15,-11s15,4 15,11z" />
-    <!-- phone badge -->
-    <path android:fillColor="#FF1DAA61" android:pathData="M76,74m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
-    <group android:translateX="68" android:translateY="66" android:scaleX="0.67" android:scaleY="0.67">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z" />
-    </group>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M54,44.5m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M33,75.5v-2.5c0,-8.5 9.4,-13.5 21,-13.5s21,5 21,13.5v2.5a3.5,3.5 0,0 1,-3.5 3.5h-35a3.5,3.5 0,0 1,-3.5 -3.5z" />
 </vector>

@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,9 +75,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -90,7 +93,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val BOTTOM_SPACE = 104.dp
+/** space the floating bottom bar takes (measured, incl. the system navigation bar) */
+val LocalBottomSpace = compositionLocalOf { 150.dp }
 
 @Composable
 fun HomeScreen(
@@ -99,7 +103,10 @@ fun HomeScreen(
 ) {
     val pal = LocalPal.current
     val pending = Repo.pending()
+    val density = LocalDensity.current
+    var pillH by remember { mutableStateOf(150.dp) }
     Box(Modifier.fillMaxSize().background(pal.bg)) {
+        CompositionLocalProvider(LocalBottomSpace provides pillH + 6.dp) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val menu: @Composable () -> Unit = { TopActions(onVoice, onClean, onSettings, onRecordings) }
             when (Ui.tab) {
@@ -109,7 +116,8 @@ fun HomeScreen(
                 else -> ContactsTab(onContact, onNumber, menu)
             }
         }
-        BottomPill(Ui.tab, pending.size, Modifier.align(Alignment.BottomCenter)) { Ui.tab = it; Store.setLastTab(it) }
+        }
+        BottomPill(Ui.tab, pending.size, Modifier.align(Alignment.BottomCenter).onSizeChanged { pillH = with(density) { it.height.toDp() } }) { Ui.tab = it; Store.setLastTab(it) }
     }
 }
 
@@ -164,10 +172,10 @@ fun BottomPill(tab: String, pending: Int, modifier: Modifier, onTab: (String) ->
 // ---------------------------------------------------------------- keypad
 
 private val KEYS = listOf(
-    listOf("1" to "", "2" to "ABC", "3" to "DEF"),
-    listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-    listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-    listOf("*" to "", "0" to "+", "#" to "")
+    listOf(Triple("1", "", ""), Triple("2", "ABC", "דהו"), Triple("3", "DEF", "אבג")),
+    listOf(Triple("4", "GHI", "מנן"), Triple("5", "JKL", "יכל"), Triple("6", "MNO", "זחט")),
+    listOf(Triple("7", "PQRS", "רשת"), Triple("8", "TUV", "צקץ"), Triple("9", "WXYZ", "סעפף")),
+    listOf(Triple("*", "", ""), Triple("0", "+", ""), Triple("#", "", ""))
 )
 
 private fun phoneMatches(number: String, norm: String, d: String): Boolean {
@@ -175,6 +183,8 @@ private fun phoneMatches(number: String, norm: String, d: String): Boolean {
     val pd = number.filter { it.isDigit() }
     return pd.contains(d) || (norm.isNotEmpty() && ("0$norm").contains(d)) || (d.startsWith("972") && d.length > 4 && norm.contains(d.drop(3)))
 }
+
+private fun tight(lh: androidx.compose.ui.unit.TextUnit) = TextStyle(lineHeight = lh, platformStyle = PlatformTextStyle(includeFontPadding = false))
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -201,12 +211,10 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
         .distinctBy { it.norm }.take(10)
     val exact = Repo.contactFor(norm(num))
 
-    Column(Modifier.fillMaxSize().padding(bottom = BOTTOM_SPACE)) {
+    Column(Modifier.fillMaxSize().padding(bottom = LocalBottomSpace.current)) {
         // suggestions
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (matchContacts.isEmpty() && matchCalls.isEmpty()) {
-                if (num.isEmpty()) Text("הקלד מספר או חלק ממנו — אנשי הקשר המתאימים יופיעו כאן", color = pal.sub, fontSize = 14.sp,
-                    textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(30.dp))
             } else LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp)) {
                 val rows = matchContacts.map { c -> Triple(c.name, c.phones.first { phoneMatches(it.number, it.norm, digits) }.number, c) } +
                     matchCalls.map { Triple("", it.number, null) }
@@ -243,7 +251,6 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
                     TextButton(onClick = { Act.add(ctx, num) }) { Text("הוסף לאנשי קשר") }
                     TextButton(onClick = { Act.sms(ctx, num) }) { Text("שלח הודעה") }
                 }
-                num.isEmpty() -> Text("לחיצה ארוכה כאן — הדבקת מספר", color = pal.sub, fontSize = 12.sp)
             }
         }
         // keys (always left-to-right, like any phone)
@@ -251,22 +258,22 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
                 KEYS.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        row.forEach { (d, letters) ->
-                            Column(Modifier.size(width = 92.dp, height = 62.dp).clip(RoundedCornerShape(31.dp))
+                        row.forEach { (d, latin, heb) ->
+                            Column(Modifier.size(width = 96.dp, height = 70.dp).clip(RoundedCornerShape(35.dp))
                                 .combinedClickable(onClick = { press(d) }, onLongClick = { if (d == "0") press("+") else press(d) }),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Text(d, fontSize = 30.sp, color = MaterialTheme.colorScheme.onSurface)
-                                if (letters.isNotEmpty()) Text(letters, fontSize = 10.sp, color = pal.sub, letterSpacing = 1.sp)
+                                Text(d, fontSize = 34.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(38.sp))
+                                if (latin.isNotEmpty()) Text(latin, fontSize = 12.sp, color = pal.sub, style = tight(14.sp))
+                                if (heb.isNotEmpty()) Text(heb, fontSize = 12.sp, color = pal.sub, style = tight(14.sp))
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(92.dp, 62.dp), contentAlignment = Alignment.Center) {
                         if (digits.length >= 3) IconButton(onClick = { Act.sms(ctx, num) }) { Icon(painterResource(R.drawable.ic_chat), "הודעה", tint = OutBlue) }
                     }
-                    Box(Modifier.size(70.dp).clip(CircleShape).background(InGreen).clickable {
+                    Box(Modifier.size(68.dp).clip(CircleShape).background(InGreen).clickable {
                         if (num.isBlank()) Repo.calls.firstOrNull { it.outgoing && it.number.isNotBlank() }?.let { num = it.number }
                         else Act.call(ctx, num)
                     }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.Call, "חייג", tint = Color.White, modifier = Modifier.size(32.dp)) }
@@ -323,7 +330,7 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
     val groups = groupCalls(list)
     if (groups.isEmpty()) { EmptyText(if (Ui.recentFilter == "rec") "לא נמצאו שיחות מוקלטות\n(צריך לאשר גישה לקבצי שמע)" else "אין שיחות להצגה"); return }
     val byDay = groups.groupBy { dayLabel(it.first.date) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BOTTOM_SPACE)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
         byDay.forEach { (day, gs) ->
             item(key = "d$day") { DayHeader(day) }
             itemsIndexed(gs, key = { _, g -> "g" + g.first.id }) { i, g ->
@@ -368,7 +375,7 @@ fun ReturnList(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (S
     val ctx = LocalContext.current
     val pal = LocalPal.current
     if (pending.isEmpty()) { EmptyText("אין שיחות שמחכות לך 🎉\nכל השיחות שלא נענו מ-${Store.settings.returnDays} הימים האחרונים כבר טופלו"); return }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = BOTTOM_SPACE), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(pending, key = { it.norm }) { p ->
             val contact = Repo.contactFor(p.norm)
             val name = contact?.name ?: Repo.nameFor(p.last)
@@ -424,7 +431,7 @@ fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: 
     val frequent = Repo.calls.filter { it.date >= since && it.norm.isNotEmpty() && it.norm !in favNorms }
         .groupingBy { it.norm }.eachCount().entries.sortedByDescending { it.value }.take(6).map { it.key }
     BigHeader("מועדפים", if (favs.isEmpty()) "" else "${favs.size} אנשי קשר") { menu() }
-    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = BOTTOM_SPACE)) {
+    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = LocalBottomSpace.current)) {
         if (favs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("עוד אין מועדפים — פתח איש קשר ולחץ על הכוכב ⭐", Modifier.padding(24.dp), textAlign = TextAlign.Center, color = pal.sub)
         }
@@ -506,7 +513,7 @@ fun ContactsTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: @
         scope.launch { state.scrollToItem(headerIndex[letters[i]] ?: 0) }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().padding(end = 14.dp), state = state, contentPadding = PaddingValues(bottom = BOTTOM_SPACE)) {
+        LazyColumn(Modifier.fillMaxSize().padding(end = 14.dp), state = state, contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
             sections.forEach { (l, cs) ->
                 stickyHeader(key = "h$l") {
                     Text(l, Modifier.fillMaxWidth().background(pal.bg).padding(start = 26.dp, top = 12.dp, bottom = 6.dp),
@@ -520,7 +527,7 @@ fun ContactsTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: @
                 }
             }
         }
-        Column(Modifier.align(Alignment.CenterEnd).padding(bottom = BOTTOM_SPACE / 2)
+        Column(Modifier.align(Alignment.CenterEnd).padding(bottom = LocalBottomSpace.current / 2)
             .onSizeChanged { barH = maxOf(1, it.height) }
             .pointerInput(letters) { detectTapGestures { o -> jump(o.y); bubble = null } }
             .pointerInput(letters) { detectVerticalDragGestures(onDragStart = { jump(it.y) }, onDragEnd = { bubble = null }, onDragCancel = { bubble = null }) { ch, _ -> jump(ch.position.y) } },
@@ -587,7 +594,7 @@ fun SearchResults(q0: String, onContact: (String) -> Unit, onNumber: (String) ->
     val known = contacts.flatMap { it.norms }.toSet()
     val unknown = if (!numeric) emptyList() else Repo.calls.filter { it.norm.isNotEmpty() && it.norm !in known && Repo.contactFor(it.norm) == null && phoneMatches(it.number, it.norm, digits) }
         .distinctBy { it.norm }.take(10)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = BOTTOM_SPACE)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = LocalBottomSpace.current)) {
         if (numeric) item {
             CardBox(Modifier.padding(bottom = 10.dp)) {
                 Row(Modifier.fillMaxWidth().clickable { Act.call(ctx, q) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

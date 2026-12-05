@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
@@ -78,6 +79,7 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
     var openRec by remember { mutableStateOf<Long?>(null) }
     var editNick by remember { mutableStateOf(false) }
     var newTag by remember { mutableStateOf(false) }
+    var pickTags by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(pal.bg)) {
         SubHeader("", onBack) {
@@ -105,11 +107,17 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
             }
             item {
                 CardBox {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        RoundAction({ Icon(Icons.Filled.Call, null, tint = InGreen) }, "התקשר", InGreen) { Act.call(ctx, main) }
-                        RoundAction({ Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue) }, "הודעה", OutBlue) { Act.sms(ctx, main) }
-                        RoundAction({ Icon(painterResource(R.drawable.ic_wa), null, tint = Color(0xFF25D366)) }, "וואטסאפ", Color(0xFF25D366)) { Act.whatsapp(ctx, main) }
-                        RoundAction({ Icon(painterResource(R.drawable.ic_alarm), null, tint = Amber) }, "תזכורת", Amber) { Act.remind(ctx, c?.name ?: "", main) }
+                    val mail = c?.emails?.firstOrNull()?.address
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+                        val w = Modifier.weight(1f)
+                        RoundAction({ Icon(Icons.Filled.Call, null, tint = InGreen) }, "התקשר", InGreen, w) { Act.call(ctx, main) }
+                        RoundAction({ Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue) }, "הודעה", OutBlue, w) { Act.sms(ctx, main) }
+                        RoundAction({ Icon(painterResource(R.drawable.ic_wa), null, tint = Color(0xFF25D366)) }, "וואטסאפ", Color(0xFF25D366), w) { Act.whatsapp(ctx, main) }
+                        RoundAction({ Icon(Icons.Filled.Email, null, tint = MailRed.copy(alpha = if (mail != null) 1f else 0.4f)) }, "מייל", MailRed, w) {
+                            if (mail != null) Act.email(ctx, mail)
+                            else toast(ctx, if (c != null) "אין מייל לאיש הקשר — אפשר להוסיף בעריכה ✎" else "אין מייל למספר הזה")
+                        }
+                        RoundAction({ Icon(painterResource(R.drawable.ic_alarm), null, tint = Amber) }, "תזכורת", Amber, w) { Act.remind(ctx, c?.name ?: "", main) }
                     }
                     if (c == null) TextButton(onClick = { Act.add(ctx, number) }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp)) {
                         Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("הוסף לאנשי הקשר")
@@ -134,16 +142,33 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+            if (c != null && c.emails.isNotEmpty()) {
+                item { DayHeader("מייל") }
+                itemsIndexed(c.emails, key = { _, e -> "e" + e.address }) { i, e ->
+                    Column(Modifier.groupItem(i == 0, i == c.emails.size - 1)) {
+                        Row(Modifier.fillMaxWidth().clickable { Act.email(ctx, e.address) }.padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("\u2066${e.address}\u2069", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (e.label.isNotBlank()) Text(e.label, fontSize = 13.sp, color = pal.sub)
+                            }
+                            IconButton(onClick = { Act.email(ctx, e.address) }) { Icon(Icons.Filled.Email, "שלח מייל", tint = MailRed) }
+                        }
+                        if (i != c.emails.size - 1) RowDivider(18.dp)
+                    }
+                }
+            }
             if (c != null) {
                 item {
                     DayHeader("תגיות")
                     val mine = Store.tagsOf(c.lookup)
                     CardBox {
                         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            (Store.tags + mine.filter { it !in Store.tags }).forEach { t ->
-                                Column(Modifier) { TagChipOnCard(t, t in mine) { Store.toggleTag(c.lookup, t) } }
+                            // only the chosen tags; "+" opens the full list
+                            (Store.tags.filter { it in mine } + mine.filter { it !in Store.tags }).forEach { t ->
+                                TagChipOnCard(t, true) { pickTags = true }
                             }
-                            TagChipOnCard("+ חדשה", false) { newTag = true }
+                            TagChipOnCard(if (mine.isEmpty()) "+ הוסף תגית" else "+", false) { pickTags = true }
                         }
                     }
                 }
@@ -197,6 +222,17 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                 if (Act.setNickname(ctx, c, v)) toast(ctx, "נשמר") else toast(ctx, "לא הצלחתי לשמור")
                 editNick = false }) { Text("שמור") } },
             dismissButton = { TextButton(onClick = { editNick = false }) { Text("ביטול") } })
+    }
+    if (pickTags && c != null) {
+        val mine = Store.tagsOf(c.lookup)
+        AlertDialog(onDismissRequest = { pickTags = false }, title = { Text("תגיות של ${c.name}") },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (Store.tags + mine.filter { it !in Store.tags }).forEach { t -> TagChipOnCard(t, t in mine) { Store.toggleTag(c.lookup, t) } }
+                    TagChipOnCard("+ חדשה", false) { pickTags = false; newTag = true }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickTags = false }) { Text("סיום") } })
     }
     if (newTag && c != null) {
         var v by remember { mutableStateOf("") }

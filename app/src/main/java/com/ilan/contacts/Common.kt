@@ -85,6 +85,7 @@ val MissedRed = Color(0xFFE5483E)
 val InGreen = Color(0xFF1FA463)
 val OutBlue = Color(0xFF3B82F6)
 val Amber = Color(0xFFF4A62A)
+val MailRed = Color(0xFFEA4335)
 
 /** screen background, cards, secondary text, separators, bottom bar */
 data class Pal(val bg: Color, val card: Color, val sub: Color, val line: Color, val bar: Color, val barSel: Color, val dark: Boolean)
@@ -266,8 +267,8 @@ fun MicButton(active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun RoundAction(icon: @Composable () -> Unit, label: String, color: Color, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(78.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 8.dp)) {
+fun RoundAction(icon: @Composable () -> Unit, label: String, color: Color, modifier: Modifier = Modifier.width(78.dp), onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 8.dp)) {
         Box(Modifier.size(52.dp).clip(CircleShape).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.height(6.dp))
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)

@@ -39,14 +39,17 @@ object Act {
         catch (_: Exception) { runCatching { ctx.startActivity(i) } }
     }
 
-    /** sends a new task to "סדר יום" (it opens with the text ready, you pick the time there) */
+    /** opens a NEW REMINDER in "סדר יום" (not a note). Time words like "מחר בבוקר" are understood there. */
     fun remind(ctx: Context, name: String, number: String, extra: String = "") {
         val who = name.ifBlank { number }
-        val text = listOf("להתקשר ל$who", extra).filter { it.isNotBlank() }.joinToString(" ") +
-            (if (number.isNotBlank() && who != number) "\n$number" else "")
-        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-        try { ctx.startActivity(Intent(i).setPackage(REMINDERS)) }
-        catch (_: Exception) { toast(ctx, "\"סדר יום\" לא מותקן") }
+        val text = listOf("להתקשר ל$who", extra).filter { it.isNotBlank() }.joinToString(" ")
+        val i = Intent().setClassName(REMINDERS, "$REMINDERS.MainActivity").putExtra("trTask", text)
+        try { ctx.startActivity(i) } catch (_: Exception) { toast(ctx, "\"סדר יום\" לא מותקן") }
+    }
+
+    fun email(ctx: Context, address: String) {
+        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(address)))
+        try { ctx.startActivity(i) } catch (_: Exception) { toast(ctx, "לא נמצאה אפליקציית מייל") }
     }
 
     fun edit(ctx: Context, c: Contact) {

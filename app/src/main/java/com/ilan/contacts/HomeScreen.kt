@@ -587,7 +587,7 @@ fun SearchResults(q0: String, onContact: (String) -> Unit, onNumber: (String) ->
     val digits = q.filter { it.isDigit() }
     val numeric = digits.length >= 2 && digits.length >= q.count { !it.isWhitespace() && it != '-' && it != '+' } - 1
     val contacts = Repo.contacts.filter { c ->
-        c.name.contains(q, true) || c.nickname.contains(q, true) ||
+        c.name.contains(q, true) || c.nickname.contains(q, true) || c.emails.any { it.address.contains(q, true) } ||
             (numeric && c.phones.any { p -> phoneMatches(p.number, p.norm, digits) }) ||
             Store.note(c.lookup).contains(q, true) || Store.tagsOf(c.lookup).any { it.contains(q, true) }
     }.sortedBy { if (it.name.startsWith(q, true)) 0 else 1 }

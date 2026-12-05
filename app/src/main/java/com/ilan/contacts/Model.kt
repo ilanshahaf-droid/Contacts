@@ -23,12 +23,14 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import android.provider.ContactsContract.CommonDataKinds.Phone as CPhone
+import android.provider.ContactsContract.CommonDataKinds.Email as CEmail
 
 data class Phone(val number: String, val norm: String, val label: String)
+data class Email(val address: String, val label: String)
 
 data class Contact(
     val id: Long, val lookup: String, val name: String, val photo: String?, val starred: Boolean,
-    val phones: List<Phone>, val nickname: String
+    val phones: List<Phone>, val nickname: String, val emails: List<Email> = emptyList()
 ) {
     /** no real name: empty, or just a phone number */
     val noName: Boolean get() = name.isBlank() || name.none { it.isLetter() }
@@ -118,6 +120,18 @@ object ContactsRepo {
                 }
             }
         }
+        val emails = HashMap<Long, MutableList<Email>>()
+        runCatching {
+            cr.query(CEmail.CONTENT_URI, arrayOf(CEmail.CONTACT_ID, CEmail.ADDRESS, CEmail.TYPE, CEmail.LABEL), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val a = c.getString(1)?.trim() ?: continue
+                    val list = emails.getOrPut(c.getLong(0)) { mutableListOf() }
+                    if (list.any { it.address.equals(a, true) }) continue
+                    val label = runCatching { CEmail.getTypeLabel(ctx.resources, c.getInt(2), c.getString(3)).toString() }.getOrDefault("")
+                    list += Email(a, label)
+                }
+            }
+        }
         val nicks = HashMap<Long, String>()
         runCatching {
             cr.query(ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data.CONTACT_ID, Nickname.NAME),
@@ -133,7 +147,7 @@ object ContactsRepo {
                 while (c.moveToNext()) {
                     val id = c.getLong(0)
                     out += Contact(id, c.getString(1) ?: id.toString(), c.getString(2) ?: "", c.getString(3),
-                        c.getInt(4) == 1, phones[id] ?: emptyList(), nicks[id] ?: "")
+                        c.getInt(4) == 1, phones[id] ?: emptyList(), nicks[id] ?: "", emails[id] ?: emptyList())
                 }
             }
         }

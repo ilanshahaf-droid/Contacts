@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="return" android:enabled="true" android:icon="@drawable/ic_missed"
+        android:shortcutShortLabel="@string/sc_return" android:shortcutLongLabel="@string/sc_return">
+        <intent android:action="com.ilan.contacts.RETURN" android:targetPackage="com.ilan.contacts" android:targetClass="com.ilan.contacts.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="voice" android:enabled="true" android:icon="@drawable/ic_mic"
+        android:shortcutShortLabel="@string/sc_voice" android:shortcutLongLabel="@string/sc_voice">
+        <intent android:action="com.ilan.contacts.VOICE" android:targetPackage="com.ilan.contacts" android:targetClass="com.ilan.contacts.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/ic_tag"
+        android:shortcutShortLabel="@string/sc_search" android:shortcutLongLabel="@string/sc_search">
+        <intent android:action="com.ilan.contacts.SEARCH" android:targetPackage="com.ilan.contacts" android:targetClass="com.ilan.contacts.MainActivity" />
+    </shortcut>
+</shortcuts>

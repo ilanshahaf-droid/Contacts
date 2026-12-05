@@ -1,0 +1,260 @@
+package com.ilan.contacts
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
+import android.provider.CallLog
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Nickname
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import java.text.Collator
+import java.util.Calendar
+import java.util.Locale
+import android.provider.ContactsContract.CommonDataKinds.Phone as CPhone
+
+data class Phone(val number: String, val norm: String, val label: String)
+
+data class Contact(
+    val id: Long, val lookup: String, val name: String, val photo: String?, val starred: Boolean,
+    val phones: List<Phone>, val nickname: String
+) {
+    /** no real name: empty, or just a phone number */
+    val noName: Boolean get() = name.isBlank() || name.none { it.isLetter() }
+    val norms: Set<String> get() = phones.map { it.norm }.filter { it.isNotEmpty() }.toSet()
+}
+
+data class Call(
+    val id: Long, val number: String, val norm: String, val cachedName: String?,
+    val type: Int, val date: Long, val duration: Long
+) {
+    val missed: Boolean get() = type == CallLog.Calls.MISSED_TYPE || type == CallLog.Calls.VOICEMAIL_TYPE || type == CallLog.Calls.REJECTED_TYPE
+    val outgoing: Boolean get() = type == CallLog.Calls.OUTGOING_TYPE
+    /** stable key for notes (survives backup/restore better than the row id) */
+    val key: String get() = "${date}_$norm"
+}
+
+data class CalEvent(val title: String, val begin: Long, val allDay: Boolean)
+
+/** a number that called and was not called back yet */
+data class Pending(val number: String, val norm: String, val last: Call, val count: Int)
+
+fun norm(n: String): String {
+    var d = n.filter { it.isDigit() }
+    if (d.startsWith("972")) d = "0" + d.substring(3)
+    if (d.length < 3) return ""
+    return d.takeLast(9)
+}
+
+fun has(ctx: Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+val mainHandler = Handler(Looper.getMainLooper())
+fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
+
+/** index letter + group order (Hebrew first, then Latin, then the rest) */
+fun section(name: String): Pair<String, Int> {
+    val ch = name.trim().firstOrNull() ?: return "#" to 2
+    return when {
+        ch in 'א'..'ת' -> ch.toString() to 0
+        ch.uppercaseChar() in 'A'..'Z' -> ch.uppercaseChar().toString() to 1
+        else -> "#" to 2
+    }
+}
+
+object ContactsRepo {
+    fun load(ctx: Context): List<Contact> {
+        if (!has(ctx, Manifest.permission.READ_CONTACTS)) return emptyList()
+        val cr = ctx.contentResolver
+        val phones = HashMap<Long, MutableList<Phone>>()
+        runCatching {
+            cr.query(CPhone.CONTENT_URI, arrayOf(CPhone.CONTACT_ID, CPhone.NUMBER, CPhone.TYPE, CPhone.LABEL), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val num = c.getString(1) ?: continue
+                    val n = norm(num)
+                    val list = phones.getOrPut(id) { mutableListOf() }
+                    if (n.isNotEmpty() && list.any { it.norm == n }) continue
+                    val label = runCatching { CPhone.getTypeLabel(ctx.resources, c.getInt(2), c.getString(3)).toString() }.getOrDefault("")
+                    list += Phone(num, n, label)
+                }
+            }
+        }
+        val nicks = HashMap<Long, String>()
+        runCatching {
+            cr.query(ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data.CONTACT_ID, Nickname.NAME),
+                "${ContactsContract.Data.MIMETYPE}=?", arrayOf(Nickname.CONTENT_ITEM_TYPE), null)?.use { c ->
+                while (c.moveToNext()) { val v = c.getString(1); if (!v.isNullOrBlank()) nicks[c.getLong(0)] = v }
+            }
+        }
+        val out = ArrayList<Contact>()
+        runCatching {
+            cr.query(ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.LOOKUP_KEY, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                    ContactsContract.Contacts.PHOTO_THUMBNAIL_URI, ContactsContract.Contacts.STARRED), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    out += Contact(id, c.getString(1) ?: id.toString(), c.getString(2) ?: "", c.getString(3),
+                        c.getInt(4) == 1, phones[id] ?: emptyList(), nicks[id] ?: "")
+                }
+            }
+        }
+        val col = Collator.getInstance(Locale("he"))
+        return out.sortedWith(Comparator { a, b ->
+            val sa = section(a.name).second; val sb = section(b.name).second
+            if (sa != sb) sa - sb else col.compare(a.name, b.name)
+        })
+    }
+}
+
+object CallsRepo {
+    fun load(ctx: Context): List<Call> {
+        if (!has(ctx, Manifest.permission.READ_CALL_LOG)) return emptyList()
+        val out = ArrayList<Call>()
+        runCatching {
+            ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
+                null, null, "${CallLog.Calls.DATE} DESC")?.use { c ->
+                while (c.moveToNext() && out.size < 2000) {
+                    val num = c.getString(1) ?: ""
+                    out += Call(c.getLong(0), num, norm(num), c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5))
+                }
+            }
+        }
+        return out
+    }
+}
+
+object CalRepo {
+    fun today(ctx: Context): List<CalEvent> {
+        if (!has(ctx, Manifest.permission.READ_CALENDAR)) return emptyList()
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val end = start + 24L * 3600_000
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            ContentUris.appendId(it, start); ContentUris.appendId(it, end)
+        }.build()
+        val out = ArrayList<CalEvent>()
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY),
+                null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+                while (c.moveToNext()) out += CalEvent(c.getString(0) ?: "", c.getLong(1), c.getInt(2) == 1)
+            }
+        }
+        return out
+    }
+}
+
+/** Loaded data, refreshed in the background when contacts / call log change */
+object Repo {
+    var contacts by mutableStateOf<List<Contact>>(emptyList()); private set
+    var calls by mutableStateOf<List<Call>>(emptyList()); private set
+    var events by mutableStateOf<List<CalEvent>>(emptyList()); private set
+    var byNorm by mutableStateOf<Map<String, Contact>>(emptyMap()); private set
+    var byLookup by mutableStateOf<Map<String, Contact>>(emptyMap()); private set
+    var loaded by mutableStateOf(false); private set
+    private var firstCounts: Map<String, Int> = emptyMap()
+
+    @Volatile private var running = false
+    @Volatile private var again = false
+
+    fun refresh(ctx: Context) {
+        val app = ctx.applicationContext
+        if (running) { again = true; return }
+        running = true
+        Thread {
+            try {
+                do {
+                    again = false
+                    val c = ContactsRepo.load(app)
+                    val k = CallsRepo.load(app)
+                    val e = CalRepo.today(app)
+                    val bn = HashMap<String, Contact>()
+                    c.forEach { ct -> ct.norms.forEach { n -> bn.putIfAbsent(n, ct) } }
+                    val fc = c.filter { !it.noName }.groupingBy { it.name.trim().substringBefore(' ') }.eachCount()
+                    val moves = staleKeyMoves(app, c)
+                    mainHandler.post {
+                        contacts = c; calls = k; events = e; byNorm = bn; byLookup = c.associateBy { it.lookup }
+                        firstCounts = fc; loaded = true
+                        if (moves.isNotEmpty()) Store.moveKeys(moves)
+                    }
+                } while (again)
+            } finally { running = false }
+        }.start()
+    }
+
+    /** contacts that were merged get a new lookup key: carry their tags / notes over */
+    private fun staleKeyMoves(app: Context, c: List<Contact>): Map<String, String> {
+        val stale = Store.allKeys() - c.map { it.lookup }.toSet()
+        if (stale.isEmpty()) return emptyMap()
+        val byId = c.associateBy { it.id }
+        val moves = HashMap<String, String>()
+        for (k in stale) {
+            val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, k)
+            val res = runCatching { ContactsContract.Contacts.lookupContact(app.contentResolver, uri) }.getOrNull() ?: continue
+            byId[ContentUris.parseId(res)]?.let { if (it.lookup != k) moves[k] = it.lookup }
+        }
+        return moves
+    }
+
+    fun contactFor(norm: String): Contact? = if (norm.isEmpty()) null else byNorm[norm]
+
+    fun nameFor(call: Call): String = contactFor(call.norm)?.name?.takeIf { it.isNotBlank() }
+        ?: call.cachedName?.takeIf { it.isNotBlank() } ?: call.number.ifBlank { "מספר חסוי" }
+
+    fun callsOf(c: Contact): List<Call> { val n = c.norms; return calls.filter { it.norm in n } }
+
+    /** today's calendar event that mentions this contact (full name, nickname, or a unique first name) */
+    fun eventFor(c: Contact): CalEvent? {
+        if (events.isEmpty() || c.noName) return null
+        val first = c.name.trim().substringBefore(' ')
+        val keys = buildList {
+            if (c.name.trim().length >= 3) add(c.name.trim())
+            if (c.nickname.length >= 2) add(c.nickname)
+            if (first.length >= 3 && firstCounts[first] == 1) add(first)
+        }
+        if (keys.isEmpty()) return null
+        return events.firstOrNull { e ->
+            keys.any { k -> Regex("(^|[^\\p{L}])[והלבמש]?" + Regex.escape(k) + "($|[^\\p{L}])").containsMatchIn(e.title) }
+        }
+    }
+
+    /** missed calls not yet returned (a later outgoing / answered call, or "handled", clears them) */
+    fun pending(): List<Pending> {
+        val since = System.currentTimeMillis() - Store.settings.returnDays * 24L * 3600_000
+        val res = ArrayList<Pending>()
+        for ((n, list) in calls.groupBy { it.norm }) {
+            if (n.isEmpty()) continue
+            val handledAt = Store.handledAt(n)
+            var count = 0
+            var last: Call? = null
+            for (c in list) {               // newest first
+                if (c.date <= handledAt) break
+                if (c.missed) { count++; if (last == null) last = c }
+                else if (c.outgoing || c.type == CallLog.Calls.INCOMING_TYPE) break
+            }
+            if (last != null && last.date >= since) res += Pending(last.number, n, last, count)
+        }
+        return res.sortedByDescending { it.last.date }
+    }
+
+    /** groups of contacts that look like the same person (shared number or identical name) */
+    fun duplicates(): List<List<Contact>> {
+        val cs = contacts
+        val parent = IntArray(cs.size) { it }
+        fun find(x: Int): Int { var a = x; while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a] }; return a }
+        val seen = HashMap<String, Int>()
+        cs.forEachIndexed { i, c ->
+            val keys = c.norms.map { "n:$it" } + (if (c.noName) emptyList() else listOf("a:" + c.name.trim().lowercase()))
+            keys.forEach { k -> val j = seen[k]; if (j == null) seen[k] = i else parent[find(i)] = find(j) }
+        }
+        return cs.indices.groupBy { find(it) }.values.filter { it.size > 1 }.map { g -> g.map { cs[it] } }
+    }
+}

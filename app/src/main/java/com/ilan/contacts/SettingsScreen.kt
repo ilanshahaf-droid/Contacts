@@ -1,0 +1,168 @@
+package com.ilan.contacts
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val s = Store.settings
+    var rename by remember { mutableStateOf<String?>(null) }
+    var addTag by remember { mutableStateOf(false) }
+    var delTag by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(Store.toJson().toString(2).toByteArray()) }
+            toast(ctx, "הגיבוי נשמר")
+        }.onFailure { toast(ctx, "שמירת הגיבוי נכשלה") }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            toast(ctx, if (text != null && Store.importJson(text)) "הגיבוי שוחזר" else "הקובץ לא נראה כמו גיבוי של אנשי הקשר שלי")
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("הגדרות") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } })
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+            item {
+                SectionTitle("מראה")
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "לפי המערכת", 1 to "בהיר", 2 to "כהה").forEach { (k, l) -> TagChip(l, s.themeMode == k) { Store.setSettings(s.copy(themeMode = k)) } }
+                }
+                FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(0xFF3D63FFL, 0xFF1DAA61L, 0xFF00A3A3L, 0xFF8E5CF7L, 0xFFE8614DL, 0xFFD6487EL, 0xFFF2A31BL, 0xFF37474FL).forEach { col ->
+                        Box(Modifier.size(38.dp).clip(CircleShape).background(Color(col))
+                            .then(if (s.accent == col) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                            .clickable { Store.setSettings(s.copy(accent = col)) })
+                    }
+                }
+            }
+            item {
+                SectionTitle("שיחות")
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("חיוג מיידי", fontSize = 16.sp)
+                        Text(if (has(ctx, Manifest.permission.CALL_PHONE)) "לחיצה על התקשר מחייגת מיד" else "אין הרשאת חיוג — ייפתח מסך החיוג",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(s.directCall, { Store.setSettings(s.copy(directCall = it)) })
+                }
+                Text("\"להחזיר שיחה\" מציג שיחות שלא נענו מ:", fontSize = 15.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp))
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(3, 7, 14, 30).forEach { d -> TagChip("$d ימים", s.returnDays == d) { Store.setSettings(s.copy(returnDays = d)) } }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionTitle("תגיות") }
+                    TextButton(onClick = { addTag = true }, modifier = Modifier.padding(end = 8.dp, top = 10.dp)) { Text("+ תגית") }
+                }
+            }
+            items(Store.tags, key = { "t$it" }) { t ->
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text("${Store.tagCount(t)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { Store.moveTag(t, -1) }) { Icon(Icons.Filled.KeyboardArrowUp, "למעלה") }
+                    IconButton(onClick = { Store.moveTag(t, 1) }) { Icon(Icons.Filled.KeyboardArrowDown, "למטה") }
+                    IconButton(onClick = { rename = t }) { Icon(Icons.Filled.Edit, "שינוי שם") }
+                    IconButton(onClick = { delTag = t }) { Icon(Icons.Filled.Delete, "מחיקה") }
+                }
+            }
+            item {
+                SectionTitle("גיבוי")
+                Text("התגיות, ההערות וסיכומי השיחות נשמרים באפליקציה. אנשי הקשר עצמם נשמרים בחשבון גוגל כרגיל.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = {
+                        exportLauncher.launch("contacts-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".json")
+                    }) { Text("שמור גיבוי לקובץ") }
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("שחזר מקובץ") }
+                }
+            }
+            item {
+                SectionTitle("עוזר קולי")
+                Text("• כפתור המיקרופון: \"התקשר לדני\", \"שלח הודעה לקרן שאני מאחר\", \"תזכיר לי להתקשר לאבי מחר\", \"תוסיף לדני תגית עבודה\", \"למי לא חזרתי\", \"מי התקשר היום\".\n" +
+                    "• Gemini: הוסף כינוי לאיש קשר (\"אמא\") — ואז \"היי גוגל, התקשר לאמא\" עובד.\n" +
+                    "• לחיצה ארוכה על האייקון: להחזיר שיחה, פקודה קולית, חיפוש.",
+                    fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            }
+        }
+    }
+
+    rename?.let { old ->
+        var v by remember(old) { mutableStateOf(old) }
+        AlertDialog(onDismissRequest = { rename = null }, title = { Text("שינוי שם תגית") },
+            text = { OutlinedTextField(v, { v = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { Store.renameTag(old, v); rename = null }) { Text("שמור") } },
+            dismissButton = { TextButton(onClick = { rename = null }) { Text("ביטול") } })
+    }
+    if (addTag) {
+        var v by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { addTag = false }, title = { Text("תגית חדשה") },
+            text = { OutlinedTextField(v, { v = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { Store.addTag(v); addTag = false }) { Text("הוסף") } },
+            dismissButton = { TextButton(onClick = { addTag = false }) { Text("ביטול") } })
+    }
+    delTag?.let { t ->
+        AlertDialog(onDismissRequest = { delTag = null }, title = { Text("למחוק את התגית \"$t\"?") },
+            text = { Text("התגית תוסר מ-${Store.tagCount(t)} אנשי קשר. אנשי הקשר עצמם לא יימחקו.") },
+            confirmButton = { TextButton(onClick = { Store.deleteTag(t); delTag = null }) { Text("מחק") } },
+            dismissButton = { TextButton(onClick = { delTag = null }) { Text("ביטול") } })
+    }
+}

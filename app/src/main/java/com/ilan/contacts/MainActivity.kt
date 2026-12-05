@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
     /** launcher shortcuts */
     private fun handleIntent(i: Intent?) {
         i?.getStringExtra("openLookup")?.takeIf { it.isNotBlank() }?.let { lk -> i.removeExtra("openLookup"); stack = listOf(Screen.Home, Screen.Person(lk)) }
+        i?.getStringExtra("tab")?.takeIf { it in listOf("keypad", "recent", "all", "fav") }?.let { t -> i.removeExtra("tab"); stack = listOf(Screen.Home); Ui.tab = t }
         i?.getStringExtra("openNumber")?.takeIf { it.isNotBlank() }?.let { n -> i.removeExtra("openNumber"); stack = listOf(Screen.Home, Screen.Number(n)) }
         when (i?.action) {
             "com.ilan.contacts.RETURN" -> { home(); Ui.tab = "recent"; Ui.recentFilter = "return" }

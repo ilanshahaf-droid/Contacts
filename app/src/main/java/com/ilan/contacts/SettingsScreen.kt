@@ -76,12 +76,11 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("הגדרות") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+    Column(Modifier.fillMaxSize().background(LocalPal.current.bg)) {
+        SubHeader("הגדרות", onBack)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item {
-                SectionTitle("מראה")
+                DayHeader("מראה")
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0 to "לפי המערכת", 1 to "בהיר", 2 to "כהה").forEach { (k, l) -> TagChip(l, s.themeMode == k) { Store.setSettings(s.copy(themeMode = k)) } }
                 }
@@ -94,7 +93,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SectionTitle("שיחות")
+                DayHeader("שיחות")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("חיוג מיידי", fontSize = 16.sp)
@@ -103,6 +102,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     Switch(s.directCall, { Store.setSettings(s.copy(directCall = it)) })
                 }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("צלילי מקשים בלוח המקשים", fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Switch(s.dialTones, { Store.setSettings(s.copy(dialTones = it)) })
+                }
                 Text("\"להחזיר שיחה\" מציג שיחות שלא נענו מ:", fontSize = 15.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp))
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(3, 7, 14, 30).forEach { d -> TagChip("$d ימים", s.returnDays == d) { Store.setSettings(s.copy(returnDays = d)) } }
@@ -110,7 +113,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SectionTitle("תגיות") }
+                    Box(Modifier.weight(1f)) { DayHeader("תגיות") }
                     TextButton(onClick = { addTag = true }, modifier = Modifier.padding(end = 8.dp, top = 10.dp)) { Text("+ תגית") }
                 }
             }
@@ -125,7 +128,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SectionTitle("גיבוי")
+                DayHeader("גיבוי")
                 Text("התגיות, ההערות וסיכומי השיחות נשמרים באפליקציה. אנשי הקשר עצמם נשמרים בחשבון גוגל כרגיל.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -136,7 +139,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
             item {
-                SectionTitle("עוזר קולי")
+                DayHeader("עוזר קולי")
                 Text("• כפתור המיקרופון: \"התקשר לדני\", \"שלח הודעה לקרן שאני מאחר\", \"תזכיר לי להתקשר לאבי מחר\", \"תוסיף לדני תגית עבודה\", \"למי לא חזרתי\", \"מי התקשר היום\".\n" +
                     "• Gemini: הוסף כינוי לאיש קשר (\"אמא\") — ואז \"היי גוגל, התקשר לאמא\" עובד.\n" +
                     "• לחיצה ארוכה על האייקון: להחזיר שיחה, פקודה קולית, חיפוש.",

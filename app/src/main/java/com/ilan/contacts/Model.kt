@@ -5,18 +5,21 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Nickname
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import java.text.Collator
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import android.provider.ContactsContract.CommonDataKinds.Phone as CPhone
@@ -44,6 +47,12 @@ data class Call(
 
 data class CalEvent(val title: String, val begin: Long, val allDay: Boolean)
 
+/** a call recording file (Samsung saves them as "שיחה <name>_yyMMdd_HHmmss.m4a" in Recordings/Call) */
+data class Rec(val uri: Uri, val fileName: String, val start: Long, val durMs: Long) {
+    val title: String get() = fileName.substringBeforeLast('.').replace(Regex("[_\\- ]?\\d{6,8}[_\\-]?\\d{6}.*$"), "")
+        .removePrefix("שיחה").removePrefix("Call recording").removePrefix("Call").trim()
+}
+
 /** a number that called and was not called back yet */
 data class Pending(val number: String, val norm: String, val last: Call, val count: Int)
 
@@ -52,6 +61,29 @@ fun norm(n: String): String {
     if (d.startsWith("972")) d = "0" + d.substring(3)
     if (d.length < 3) return ""
     return d.takeLast(9)
+}
+
+private val cc2 = setOf("20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46", "47", "48", "49",
+    "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65", "66", "81", "82", "84", "86", "90", "91", "92", "93", "94", "95", "98")
+
+/** "+972504264972" -> "(+972) 504264972" (kept left-to-right inside Hebrew text); local numbers stay as they are */
+fun fmtNum(raw: String): String {
+    val t = raw.trim().replace(Regex("[\\s\\-().]"), "")
+    val intl = when { t.startsWith("+") -> t.substring(1); t.startsWith("00") -> t.substring(2); else -> null }
+    val s = if (intl.isNullOrEmpty() || !intl.all { it.isDigit() }) raw.trim() else {
+        val cl = when { intl.startsWith("1") || intl.startsWith("7") -> 1; intl.take(2) in cc2 -> 2; else -> 3 }
+        "(+${intl.take(cl)}) ${intl.drop(cl)}"
+    }
+    return "\u2066$s\u2069"
+}
+
+fun callTypeText(c: Call): String = when (c.type) {
+    CallLog.Calls.MISSED_TYPE -> "שיחה שלא נענתה"
+    CallLog.Calls.REJECTED_TYPE -> "שיחה שנדחתה"
+    CallLog.Calls.VOICEMAIL_TYPE -> "תא קולי"
+    CallLog.Calls.BLOCKED_TYPE -> "שיחה חסומה"
+    CallLog.Calls.OUTGOING_TYPE -> "שיחה יוצאת"
+    else -> "שיחה נכנסת"
 }
 
 fun has(ctx: Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
@@ -152,6 +184,59 @@ object CalRepo {
     }
 }
 
+object RecRepo {
+    fun perm() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    fun load(ctx: Context): List<Rec> {
+        if (!has(ctx, perm())) return emptyList()
+        val out = ArrayList<Rec>()
+        val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val pathCol = if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
+        val proj = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.Audio.Media.DURATION, pathCol)
+        val sel = "($pathCol LIKE ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)"
+        val args = arrayOf("%Call%", "שיחה%", "Call%")
+        runCatching {
+            ctx.contentResolver.query(base, proj, sel, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(1) ?: continue
+                    val path = c.getString(4) ?: ""
+                    val isCall = path.contains("Call", true) || name.startsWith("שיחה") || name.startsWith("Call", true)
+                    if (!isCall) continue
+                    val dur = c.getLong(3)
+                    val start = timeFromName(name) ?: (c.getLong(2) * 1000 - dur)
+                    out += Rec(ContentUris.withAppendedId(base, c.getLong(0)), name, start, dur)
+                }
+            }
+        }
+        return out.sortedByDescending { it.start }
+    }
+
+    private val reShort = Regex("(\\d{6})[_\\-](\\d{6})")
+    private val reLong = Regex("(\\d{8})[_\\-]?(\\d{6})")
+    private fun timeFromName(n: String): Long? {
+        val f = reLong.find(n)?.let { SimpleDateFormat("yyyyMMddHHmmss", Locale.US) to (it.groupValues[1] + it.groupValues[2]) }
+            ?: reShort.find(n)?.let { SimpleDateFormat("yyMMddHHmmss", Locale.US) to (it.groupValues[1] + it.groupValues[2]) }
+            ?: return null
+        return runCatching { f.first.apply { isLenient = false }.parse(f.second)?.time }.getOrNull()
+    }
+
+    /** call id -> its recording: the recording starts during the call */
+    fun match(calls: List<Call>, recs: List<Rec>): Map<Long, Rec> {
+        if (recs.isEmpty()) return emptyMap()
+        val sorted = recs.sortedBy { it.start }
+        val out = HashMap<Long, Rec>()
+        val used = HashSet<Uri>()
+        for (call in calls) {
+            if (call.missed || call.duration <= 0) continue
+            val from = call.date - 90_000; val to = call.date + call.duration * 1000 + 90_000
+            val r = sorted.filter { it.start in from..to && it.uri !in used }.minByOrNull { kotlin.math.abs(it.start - call.date) } ?: continue
+            out[call.id] = r; used += r.uri
+        }
+        return out
+    }
+}
+
 /** Loaded data, refreshed in the background when contacts / call log change */
 object Repo {
     var contacts by mutableStateOf<List<Contact>>(emptyList()); private set
@@ -159,6 +244,8 @@ object Repo {
     var events by mutableStateOf<List<CalEvent>>(emptyList()); private set
     var byNorm by mutableStateOf<Map<String, Contact>>(emptyMap()); private set
     var byLookup by mutableStateOf<Map<String, Contact>>(emptyMap()); private set
+    var recs by mutableStateOf<List<Rec>>(emptyList()); private set
+    var recOf by mutableStateOf<Map<Long, Rec>>(emptyMap()); private set
     var loaded by mutableStateOf(false); private set
     private var firstCounts: Map<String, Int> = emptyMap()
 
@@ -176,12 +263,14 @@ object Repo {
                     val c = ContactsRepo.load(app)
                     val k = CallsRepo.load(app)
                     val e = CalRepo.today(app)
+                    val r = RecRepo.load(app)
+                    val rm = RecRepo.match(k, r)
                     val bn = HashMap<String, Contact>()
                     c.forEach { ct -> ct.norms.forEach { n -> bn.putIfAbsent(n, ct) } }
                     val fc = c.filter { !it.noName }.groupingBy { it.name.trim().substringBefore(' ') }.eachCount()
                     val moves = staleKeyMoves(app, c)
                     mainHandler.post {
-                        contacts = c; calls = k; events = e; byNorm = bn; byLookup = c.associateBy { it.lookup }
+                        contacts = c; calls = k; events = e; recs = r; recOf = rm; byNorm = bn; byLookup = c.associateBy { it.lookup }
                         firstCounts = fc; loaded = true
                         if (moves.isNotEmpty()) Store.moveKeys(moves)
                     }
@@ -207,7 +296,10 @@ object Repo {
     fun contactFor(norm: String): Contact? = if (norm.isEmpty()) null else byNorm[norm]
 
     fun nameFor(call: Call): String = contactFor(call.norm)?.name?.takeIf { it.isNotBlank() }
-        ?: call.cachedName?.takeIf { it.isNotBlank() } ?: call.number.ifBlank { "מספר חסוי" }
+        ?: call.cachedName?.takeIf { it.isNotBlank() } ?: call.number.takeIf { it.isNotBlank() }?.let { fmtNum(it) } ?: "מספר חסוי"
+
+    /** "נייד" / "עבודה" … for the number of this call, if it's a saved contact */
+    fun labelFor(call: Call): String = contactFor(call.norm)?.phones?.firstOrNull { it.norm == call.norm }?.label ?: ""
 
     fun callsOf(c: Contact): List<Call> { val n = c.norms; return calls.filter { it.norm in n } }
 

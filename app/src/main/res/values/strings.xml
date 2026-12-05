@@ -3,4 +3,5 @@
     <string name="sc_return">להחזיר שיחה</string>
     <string name="sc_voice">פקודה קולית</string>
     <string name="sc_search">חיפוש</string>
+    <string name="sc_keypad">לוח מקשים</string>
 </resources>

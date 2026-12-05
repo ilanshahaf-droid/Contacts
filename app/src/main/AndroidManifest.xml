@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- call recordings (Recordings/Call) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- apps we hand off to: messages, reminders, WhatsApp, speech recognition -->
     <queries>
@@ -35,6 +38,7 @@
                 <action android:name="com.ilan.contacts.RETURN" />
                 <action android:name="com.ilan.contacts.VOICE" />
                 <action android:name="com.ilan.contacts.SEARCH" />
+                <action android:name="com.ilan.contacts.KEYPAD" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />

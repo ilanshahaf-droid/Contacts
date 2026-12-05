@@ -1,5 +1,6 @@
 package com.ilan.contacts
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,21 +49,19 @@ fun CleanScreen(onContact: (String) -> Unit, onBack: () -> Unit) {
     val dups = Repo.duplicates()
     val noName = Repo.contacts.filter { it.noName }
     var confirm by remember { mutableStateOf<List<Contact>?>(null) }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("ניקוי וכפילויות") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { SectionTitle(if (dups.isEmpty()) "לא נמצאו כפילויות 👌" else "כפולים אפשריים (${dups.size})") }
+    Column(Modifier.fillMaxSize().background(LocalPal.current.bg)) {
+        SubHeader("ניקוי וכפילויות", onBack)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { DayHeader(if (dups.isEmpty()) "לא נמצאו כפילויות 👌" else "כפולים אפשריים (${dups.size})") }
             items(dups, key = { g -> "d" + g.joinToString("_") { it.id.toString() } }) { g ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(12.dp)) {
+                CardBox(Modifier.padding(horizontal = 0.dp)) {
+                    Column(Modifier.padding(14.dp)) {
                         g.forEach { c ->
                             Row(Modifier.fillMaxWidth().clickable { onContact(c.lookup) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Avatar(c.name, c.photo, c.lookup, 40.dp); Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(c.name.ifBlank { "(בלי שם)" }, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(c.phones.joinToString(", ") { it.number }.ifBlank { "אין מספר" }, fontSize = 13.sp,
+                                    Text(c.phones.joinToString(", ") { fmtNum(it.number) }.ifBlank { "אין מספר" }, fontSize = 13.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -71,11 +70,11 @@ fun CleanScreen(onContact: (String) -> Unit, onBack: () -> Unit) {
                     }
                 }
             }
-            item { SectionTitle(if (noName.isEmpty()) "אין אנשי קשר בלי שם 👌" else "בלי שם (${noName.size})") }
+            item { DayHeader(if (noName.isEmpty()) "אין אנשי קשר בלי שם 👌" else "בלי שם (${noName.size})") }
             items(noName, key = { "n" + it.id }) { c ->
-                Row(Modifier.fillMaxWidth().clickable { Act.edit(ctx, c) }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.groupItem(true, true).clickable { Act.edit(ctx, c) }.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar("", c.photo, c.lookup, 40.dp); Spacer(Modifier.width(10.dp))
-                    Text(c.phones.firstOrNull()?.number ?: c.name.ifBlank { "ריק" }, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text(c.phones.firstOrNull()?.number?.let { fmtNum(it) } ?: c.name.ifBlank { "ריק" }, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { Act.edit(ctx, c) }) { Text("הוסף שם") }
                 }
             }

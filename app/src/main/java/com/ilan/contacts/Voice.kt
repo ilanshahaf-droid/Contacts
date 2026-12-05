@@ -7,9 +7,10 @@ import androidx.compose.runtime.setValue
 
 /** UI state shared between screens, shortcuts and voice commands */
 object Ui {
-    var tab by mutableStateOf("fav")          // fav | recent | return | all
+    var tab by mutableStateOf("keypad")       // keypad | recent | all | fav
+    val dialState = mutableStateOf("")       // number typed on the keypad
     var q by mutableStateOf("")
-    var recentFilter by mutableStateOf("all")  // all | missed | today
+    var recentFilter by mutableStateOf("all")  // all | missed | return | today | rec
     var tagFilter by mutableStateOf<String?>(null)
     var focusSearch by mutableIntStateOf(0)
     var cmd by mutableStateOf<Cmd?>(null)

@@ -27,6 +27,7 @@ sealed class Screen {
     data class Number(val number: String) : Screen()
     data object Clean : Screen()
     data object Settings : Screen()
+    data object Recordings : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -61,16 +62,16 @@ class MainActivity : ComponentActivity() {
     private fun handleVoice(text: String) {
         Ui.heard = text
         when (val c = Voice.parse(text)) {
-            is Cmd.ShowReturn -> { home(); Ui.q = ""; Ui.tab = "return" }
-            is Cmd.ShowToday -> { home(); Ui.q = ""; Ui.tab = "recent"; Ui.recentFilter = "today" }
-            is Cmd.Search -> { home(); Ui.q = c.q }
+            is Cmd.ShowReturn -> { home(); Ui.tab = "recent"; Ui.recentFilter = "return" }
+            is Cmd.ShowToday -> { home(); Ui.tab = "recent"; Ui.recentFilter = "today" }
+            is Cmd.Search -> { home(); Ui.tab = "all"; Ui.q = c.q }
             is Cmd.Do -> Ui.cmd = c
         }
     }
 
     private fun askPermissions() {
         val p = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS, Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALENDAR)
+            Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALENDAR, RecRepo.perm())
         val missing = p.filter { !has(this, it) }
         if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray())
     }
@@ -93,7 +94,7 @@ class MainActivity : ComponentActivity() {
         askPermissions()
         registerObservers()
         handleIntent(intent)
-        setContent { AppTheme { Surface(Modifier.fillMaxSize()) { Root() } } }
+        setContent { AppTheme { Surface(Modifier.fillMaxSize(), color = LocalPal.current.bg) { Root() } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -115,8 +116,9 @@ class MainActivity : ComponentActivity() {
     /** launcher shortcuts */
     private fun handleIntent(i: Intent?) {
         when (i?.action) {
-            "com.ilan.contacts.RETURN" -> { home(); Ui.q = ""; Ui.tab = "return" }
-            "com.ilan.contacts.SEARCH" -> { home(); Ui.focusSearch++ }
+            "com.ilan.contacts.RETURN" -> { home(); Ui.tab = "recent"; Ui.recentFilter = "return" }
+            "com.ilan.contacts.SEARCH" -> { home(); Ui.tab = "all"; Ui.focusSearch++ }
+            "com.ilan.contacts.KEYPAD" -> { home(); Ui.tab = "keypad" }
             "com.ilan.contacts.VOICE" -> { home(); voiceOnResume = true }
             else -> return
         }
@@ -126,12 +128,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root() {
         val cur = stack.last()
-        BackHandler(enabled = stack.size > 1 || Ui.q.isNotEmpty()) { if (stack.size > 1) back() else Ui.q = "" }
+        BackHandler(enabled = stack.size > 1 || Ui.q.isNotEmpty() || (Ui.tab == "keypad" && Ui.dialState.value.isNotEmpty())) {
+            when { stack.size > 1 -> back(); Ui.q.isNotEmpty() -> Ui.q = ""; else -> Ui.dialState.value = "" }
+        }
         Box(Modifier.fillMaxSize()) {
             when (cur) {
                 is Screen.Home -> HomeScreen(
                     onContact = { go(Screen.Person(it)) }, onNumber = { go(Screen.Number(it)) }, onVoice = { startVoice() },
-                    onClean = { go(Screen.Clean) }, onSettings = { go(Screen.Settings) })
+                    onClean = { go(Screen.Clean) }, onSettings = { go(Screen.Settings) }, onRecordings = { go(Screen.Recordings) })
                 is Screen.Person -> {
                     val c = Repo.byLookup[cur.lookup]
                     if (c == null && Repo.loaded) mainHandler.post { back() } else if (c != null) PersonScreen(c, "", ::back)
@@ -142,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 }
                 is Screen.Clean -> CleanScreen(onContact = { go(Screen.Person(it)) }, onBack = ::back)
                 is Screen.Settings -> SettingsScreen(::back)
+                is Screen.Recordings -> RecordingsScreen(onContact = { go(Screen.Person(it)) }, onBack = ::back)
             }
         }
         Ui.cmd?.let { cmd -> if (cmd is Cmd.Do) CmdDialog(cmd) { Ui.cmd = null } }

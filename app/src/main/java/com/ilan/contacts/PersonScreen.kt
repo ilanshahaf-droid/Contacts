@@ -1,6 +1,6 @@
 package com.ilan.contacts
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -27,17 +30,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,109 +44,140 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** back arrow + title, on the grey background */
+@Composable
+fun SubHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") }
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        actions()
+    }
+}
+
 /** Contact page; with contact == null it shows an unknown number (from the call log / search) */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val pal = LocalPal.current
     val c = contact
     val main = c?.phones?.firstOrNull()?.number ?: number
-    val name = c?.name ?: number
+    val name = c?.name?.takeIf { !c.noName } ?: fmtNum(main)
     val history = if (c != null) Repo.callsOf(c) else norm(number).let { n -> Repo.calls.filter { it.norm == n && n.isNotEmpty() } }
     var noteFor by remember { mutableStateOf<Call?>(null) }
+    var openRec by remember { mutableStateOf<Long?>(null) }
     var editNick by remember { mutableStateOf(false) }
     var newTag by remember { mutableStateOf(false) }
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = {},
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") } },
-            actions = {
-                if (c != null) {
-                    IconButton(onClick = { Act.setStar(ctx, c, !c.starred) }) {
-                        if (c.starred) Icon(Icons.Filled.Star, "הסר ממועדפים", tint = Color(0xFFF2B01E))
-                        else Icon(Icons.Outlined.Star, "הוסף למועדפים")
-                    }
-                    IconButton(onClick = { Act.edit(ctx, c) }) { Icon(Icons.Filled.Edit, "עריכה") }
+    Column(Modifier.fillMaxSize().background(pal.bg)) {
+        SubHeader("", onBack) {
+            if (c != null) {
+                IconButton(onClick = { Act.setStar(ctx, c, !c.starred) }) {
+                    if (c.starred) Icon(Icons.Filled.Star, "הסר ממועדפים", tint = Color(0xFFF2B01E))
+                    else Icon(Icons.Outlined.Star, "הוסף למועדפים")
                 }
-            })
-    }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
+                IconButton(onClick = { Act.edit(ctx, c) }) { Icon(Icons.Filled.Edit, "עריכה") }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            // header
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(c?.name ?: "", c?.photo, c?.lookup ?: norm(number), 112.dp)
-                    Spacer(Modifier.height(10.dp))
-                    Text(name, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 20.dp))
-                    if (c != null) {
-                        Text(if (c.nickname.isNotBlank()) "כינוי לעוזר: ${c.nickname}" else "+ כינוי לעוזר (למשל \"אמא\")",
-                            fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { editNick = true }.padding(6.dp))
-                        Repo.eventFor(c)?.let { MeetingBadge(it) }
-                    }
+                    Avatar(c?.name ?: "", c?.photo, c?.lookup ?: norm(number), 108.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(name, fontSize = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 20.dp))
+                    if (c != null && !c.noName && main.isNotBlank()) Text(fmtNum(main), fontSize = 15.sp, color = pal.sub, modifier = Modifier.padding(top = 2.dp))
+                    if (c != null) Text(if (c.nickname.isNotBlank()) "כינוי לעוזר: ${c.nickname}" else "+ כינוי לעוזר (למשל \"אמא\")",
+                        fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { editNick = true }.padding(6.dp))
+                    if (c != null) Repo.eventFor(c)?.let { MeetingBadge(it) }
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.Center) {
+                }
+            }
+            item {
+                CardBox {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         RoundAction({ Icon(Icons.Filled.Call, null, tint = InGreen) }, "התקשר", InGreen) { Act.call(ctx, main) }
                         RoundAction({ Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue) }, "הודעה", OutBlue) { Act.sms(ctx, main) }
                         RoundAction({ Icon(painterResource(R.drawable.ic_wa), null, tint = Color(0xFF25D366)) }, "וואטסאפ", Color(0xFF25D366)) { Act.whatsapp(ctx, main) }
-                        RoundAction({ Icon(painterResource(R.drawable.ic_alarm), null, tint = Color(0xFFF2A31B)) }, "תזכורת", Color(0xFFF2A31B)) {
-                            Act.remind(ctx, c?.name ?: "", main)
-                        }
+                        RoundAction({ Icon(painterResource(R.drawable.ic_alarm), null, tint = Amber) }, "תזכורת", Amber) { Act.remind(ctx, c?.name ?: "", main) }
                     }
-                    if (c == null) OutlinedButton(onClick = { Act.add(ctx, number) }, modifier = Modifier.padding(top = 10.dp)) {
+                    if (c == null) TextButton(onClick = { Act.add(ctx, number) }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp)) {
                         Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("הוסף לאנשי הקשר")
                     }
                 }
             }
-            if (c != null && c.phones.size > 0) {
-                item { SectionTitle("מספרים") }
-                items(c.phones, key = { "p" + it.number }) { p ->
-                    Row(Modifier.fillMaxWidth().clickable { Act.call(ctx, p.number) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.number, fontSize = 17.sp)
-                            if (p.label.isNotBlank()) Text(p.label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // numbers
+            if (c != null && c.phones.isNotEmpty()) {
+                item { DayHeader("מספרי טלפון") }
+                itemsIndexed(c.phones, key = { _, p -> "p" + p.number }) { i, p ->
+                    Column(Modifier.groupItem(i == 0, i == c.phones.size - 1)) {
+                        Row(Modifier.fillMaxWidth().clickable { Act.call(ctx, p.number) }.padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(fmtNum(p.number), fontSize = 18.sp)
+                                if (p.label.isNotBlank()) Text(p.label, fontSize = 13.sp, color = pal.sub)
+                            }
+                            IconButton(onClick = { Act.sms(ctx, p.number) }) { Icon(painterResource(R.drawable.ic_chat), "הודעה", tint = OutBlue) }
+                            IconButton(onClick = { Act.call(ctx, p.number) }) { Icon(Icons.Filled.Call, "התקשר", tint = InGreen) }
                         }
-                        IconButton(onClick = { Act.sms(ctx, p.number) }) { Icon(painterResource(R.drawable.ic_chat), "הודעה", tint = OutBlue) }
-                        IconButton(onClick = { Act.call(ctx, p.number) }) { Icon(Icons.Filled.Call, "התקשר", tint = InGreen) }
+                        if (i != c.phones.size - 1) RowDivider(18.dp)
                     }
                 }
             }
             if (c != null) {
                 item {
-                    SectionTitle("תגיות")
+                    DayHeader("תגיות")
                     val mine = Store.tagsOf(c.lookup)
-                    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (Store.tags + mine.filter { it !in Store.tags }).forEach { t -> TagChip(t, t in mine) { Store.toggleTag(c.lookup, t) } }
-                        TagChip("+ חדשה", false) { newTag = true }
+                    CardBox {
+                        FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            (Store.tags + mine.filter { it !in Store.tags }).forEach { t ->
+                                Column(Modifier) { TagChipOnCard(t, t in mine) { Store.toggleTag(c.lookup, t) } }
+                            }
+                            TagChipOnCard("+ חדשה", false) { newTag = true }
+                        }
                     }
                 }
                 item {
-                    SectionTitle("מי זה / הערה אישית")
+                    DayHeader("מי זה / הערה אישית")
                     var text by remember(c.lookup) { mutableStateOf(Store.note(c.lookup)) }
-                    OutlinedTextField(text, { text = it; Store.setNote(c.lookup, it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 90.dp),
-                        placeholder = { Text("מאיפה אני מכיר, על מה עובדים יחד, פרטים שכדאי לזכור...") }, shape = RoundedCornerShape(14.dp))
-                }
-            }
-            item { SectionTitle(if (history.isEmpty()) "אין שיחות ביומן" else "היסטוריית שיחות") }
-            items(history.take(100), key = { "h" + it.id }) { call ->
-                val note = Store.callNote(call)
-                Row(Modifier.fillMaxWidth().clickable { noteFor = call }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CallTypeIcon(call, 18.dp); Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(listOf(fmtTime(call.date), fmtDur(call.duration)).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 15.sp)
-                        if (note.isNotBlank()) Text("📝 $note", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    CardBox {
+                        BasicTextField(text, { text = it; Store.setNote(c.lookup, it) },
+                            Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(16.dp),
+                            textStyle = TextStyle(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            decorationBox = { inner ->
+                                if (text.isEmpty()) Text("מאיפה אני מכיר, על מה עובדים יחד, פרטים שכדאי לזכור...", color = pal.sub, fontSize = 15.sp)
+                                inner()
+                            })
                     }
-                    Text(if (note.isBlank()) "+ סיכום" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 }
-                HorizontalDivider(Modifier.padding(start = 48.dp), color = MaterialTheme.colorScheme.surfaceVariant)
             }
+            // call history, grouped by day like the phone app
+            if (history.isEmpty()) item { DayHeader("אין שיחות ביומן") }
+            else {
+                item { DayHeader("היסטוריית שיחות · ${history.size}") }
+                val byDay = history.take(150).groupBy { dayLabel(it.date) }
+                byDay.forEach { (day, calls) ->
+                    item(key = "hd$day") {
+                        Text(day, fontSize = 13.sp, color = pal.sub, modifier = Modifier.fillMaxWidth().padding(start = 26.dp, top = 10.dp, bottom = 6.dp))
+                    }
+                    itemsIndexed(calls, key = { _, k -> "h" + k.id }) { i, call ->
+                        HistoryRow(call, i == 0, i == calls.size - 1, openRec == call.id,
+                            onRec = { openRec = if (openRec == call.id) null else call.id }, onNote = { noteFor = call })
+                    }
+                }
+            }
+            item { Spacer(Modifier.navigationBarsPadding()) }
         }
     }
 
@@ -159,10 +188,9 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
             title = { Text("כינוי לעוזר החכם") },
             text = {
                 Column {
-                    Text("נשמר באיש הקשר בטלפון, כך ש-Gemini יבין למשל \"התקשר ל${v.ifBlank { "אמא" }}\".", fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("נשמר באיש הקשר בטלפון, כך ש-Gemini יבין למשל \"התקשר ל${v.ifBlank { "אמא" }}\".", fontSize = 14.sp, color = pal.sub)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(v, { v = it }, singleLine = true, placeholder = { Text("אמא, אבא, הבוס...") })
+                    OutlinedTextField(v, { v = it }, singleLine = true, placeholder = { Text("אמא, אבא, הבוס...") }, shape = RoundedCornerShape(14.dp))
                 }
             },
             confirmButton = { TextButton(onClick = {
@@ -173,14 +201,84 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
     if (newTag && c != null) {
         var v by remember { mutableStateOf("") }
         AlertDialog(onDismissRequest = { newTag = false }, title = { Text("תגית חדשה") },
-            text = { OutlinedTextField(v, { v = it }, singleLine = true) },
+            text = { OutlinedTextField(v, { v = it }, singleLine = true, shape = RoundedCornerShape(14.dp)) },
             confirmButton = { TextButton(onClick = { if (v.isNotBlank()) Store.addTagTo(c.lookup, v.trim()); newTag = false }) { Text("הוסף") } },
             dismissButton = { TextButton(onClick = { newTag = false }) { Text("ביטול") } })
     }
 }
 
+/** chips on a white card get a grey background instead of white */
 @Composable
-fun SectionTitle(t: String) {
-    Text(t, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp))
+fun TagChipOnCard(text: String, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary else LocalPal.current.bg
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+    Text(text, color = fg, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        modifier = Modifier.background(bg, RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 15.dp, vertical = 8.dp))
+}
+
+/** one call in the history: time, type in colour, number label, duration, mic for recorded calls */
+@Composable
+fun HistoryRow(call: Call, first: Boolean, last: Boolean, recOpen: Boolean, onRec: () -> Unit, onNote: () -> Unit) {
+    val pal = LocalPal.current
+    val rec = Repo.recOf[call.id]
+    val note = Store.callNote(call)
+    Column(Modifier.groupItem(first, last)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onNote).padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(hm(call.date), fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    CallTypeIcon(call, 16.dp); Spacer(Modifier.width(6.dp))
+                    Text(listOf(callTypeText(call), Repo.labelFor(call), fmtDur(call.duration)).filter { it.isNotBlank() }.joinToString(" · "),
+                        fontSize = 14.sp, color = typeColor(call), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (note.isNotBlank()) Text("📝 $note", fontSize = 13.sp, color = pal.sub, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp))
+            }
+            if (rec != null) MicButton(recOpen, onRec)
+            else if (note.isBlank()) Text("+ סיכום", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp))
+        }
+        if (rec != null && recOpen) RecPlayer(rec, onRec)
+        if (!last) RowDivider(18.dp)
+    }
+}
+
+/** all call recordings found on the phone */
+@Composable
+fun RecordingsScreen(onContact: (String) -> Unit, onBack: () -> Unit) {
+    val pal = LocalPal.current
+    var open by remember { mutableStateOf<String?>(null) }
+    val callOfRec = remember(Repo.recOf) { Repo.recOf.entries.associate { (id, r) -> r.uri to id } }
+    val callsById = remember(Repo.calls) { Repo.calls.associateBy { it.id } }
+    Column(Modifier.fillMaxSize().background(pal.bg)) {
+        SubHeader("הקלטות שיחה", onBack)
+        if (Repo.recs.isEmpty()) { EmptyText("לא נמצאו הקלטות שיחה.\nאם אתה מקליט שיחות, ודא שאישרת לאפליקציה גישה לקבצי שמע."); return@Column }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            Repo.recs.groupBy { dayLabel(it.start) }.forEach { (day, rs) ->
+                item(key = "rd$day") { DayHeader(day) }
+                itemsIndexed(rs, key = { _, r -> r.uri.toString() }) { i, r ->
+                    val call = callOfRec[r.uri]?.let { callsById[it] }
+                    val contact = call?.let { Repo.contactFor(it.norm) }
+                    val title = contact?.name ?: call?.let { Repo.nameFor(it) } ?: r.title.ifBlank { r.fileName }
+                    Column(Modifier.groupItem(i == 0, i == rs.size - 1)) {
+                        Row(Modifier.fillMaxWidth().clickable { if (contact != null) onContact(contact.lookup) }.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(contact?.name ?: title, contact?.photo, contact?.lookup ?: title, 44.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (call != null) { CallTypeIcon(call, 14.dp); Spacer(Modifier.width(4.dp)) }
+                                    Text("${hm(r.start)} · ${mmss(r.durMs)}", fontSize = 13.sp, color = pal.sub)
+                                }
+                            }
+                            MicButton(open == r.uri.toString()) { open = if (open == r.uri.toString()) null else r.uri.toString() }
+                        }
+                        if (open == r.uri.toString()) RecPlayer(r) { open = null }
+                        if (i != rs.size - 1) RowDivider()
+                    }
+                }
+            }
+        }
+    }
 }

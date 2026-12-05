@@ -12,7 +12,8 @@ data class Settings(
     val themeMode: Int = 0,            // 0 system, 1 light, 2 dark
     val accent: Long = 0xFF3D63FFL,
     val returnDays: Int = 14,          // how far back "להחזיר שיחה" looks
-    val lastTab: String = "fav",
+    val lastTab: String = "keypad",
+    val dialTones: Boolean = true,      // keypad tones
     val directCall: Boolean = true      // call straight away (true) or open the dialer first
 )
 
@@ -102,7 +103,7 @@ object Store {
         o.put("callNotes", JSONObject().also { j -> callNotes.forEach { (k, v) -> j.put(k, v) } })
         o.put("handled", JSONObject().also { j -> handled.forEach { (k, v) -> j.put(k, v) } })
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
-            .put("lastTab", st.lastTab).put("directCall", st.directCall))
+            .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones))
         return o
     }
 
@@ -116,7 +117,7 @@ object Store {
         val d = Settings()
         o.optJSONObject("settings")?.let { s ->
             st = Settings(s.optInt("themeMode", d.themeMode), s.optLong("accent", d.accent), s.optInt("returnDays", d.returnDays),
-                s.optString("lastTab", d.lastTab), s.optBoolean("directCall", d.directCall))
+                s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall))
         }
     }
 

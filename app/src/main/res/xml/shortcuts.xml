@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="keypad" android:enabled="true" android:icon="@drawable/ic_dialpad"
+        android:shortcutShortLabel="@string/sc_keypad" android:shortcutLongLabel="@string/sc_keypad">
+        <intent android:action="com.ilan.contacts.KEYPAD" android:targetPackage="com.ilan.contacts" android:targetClass="com.ilan.contacts.MainActivity" />
+    </shortcut>
     <shortcut android:shortcutId="return" android:enabled="true" android:icon="@drawable/ic_missed"
         android:shortcutShortLabel="@string/sc_return" android:shortcutLongLabel="@string/sc_return">
         <intent android:action="com.ilan.contacts.RETURN" android:targetPackage="com.ilan.contacts" android:targetClass="com.ilan.contacts.MainActivity" />

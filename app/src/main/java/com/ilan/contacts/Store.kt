@@ -101,6 +101,7 @@ object Store {
         contactTags.getOrPut(lookup) { mutableSetOf() } += tag
         save()
     }
+    fun forgetContact(lookup: String) { contactTags.remove(lookup); notes.remove(lookup); favOrder = favOrder - lookup; save() }
     fun setNote(lookup: String, text: String) { if (text.isBlank()) notes.remove(lookup) else notes[lookup] = text; save() }
     fun setCallNote(c: Call, text: String) { if (text.isBlank()) callNotes.remove(c.key) else callNotes[c.key] = text; save() }
     fun setSpam(norms: Collection<String>, on: Boolean) {

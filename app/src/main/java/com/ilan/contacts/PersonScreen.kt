@@ -93,6 +93,7 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
     var newTag by remember { mutableStateOf(false) }
     var pickTags by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
     val norms = c?.norms?.toList() ?: listOf(norm(number)).filter { it.isNotEmpty() }
     val spam = norms.any { Store.isSpam(it) }
     val numbers = c?.phones?.map { it.number } ?: listOf(number)
@@ -108,14 +109,15 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                 }
                 IconButton(onClick = { Act.edit(ctx, c) }) { Icon(Icons.Filled.Edit, "עריכה") }
             }
-            if (norms.isNotEmpty()) Box {
+            if (norms.isNotEmpty() || c != null) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "עוד") }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (spam) "הסר סימון ספאם" else "סמן כספאם וחסום") }, onClick = {
+                    if (norms.isNotEmpty()) DropdownMenuItem(text = { Text(if (spam) "הסר סימון ספאם" else "סמן כספאם וחסום") }, onClick = {
                         menu = false
                         Store.setSpam(norms, !spam)
                         toast(ctx, if (spam) "הסימון הוסר" else "סומן כספאם")
                     })
+                    if (c != null) DropdownMenuItem(text = { Text("מחק איש קשר", color = MissedRed) }, onClick = { menu = false; askDelete = true })
                 }
             }
         }
@@ -297,6 +299,20 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                 if (Act.setNickname(ctx, c, v)) toast(ctx, "נשמר") else toast(ctx, "לא הצלחתי לשמור")
                 editNick = false }) { Text("שמור") } },
             dismissButton = { TextButton(onClick = { editNick = false }) { Text("ביטול") } })
+    }
+    if (askDelete && c != null) {
+        AlertDialog(onDismissRequest = { askDelete = false },
+            title = { Text("למחוק את ${c.name.ifBlank { "איש הקשר" }}?") },
+            text = {
+                Text("איש הקשר יימחק מהטלפון ומחשבון גוגל" +
+                    (if (c.phones.isNotEmpty()) " (${c.phones.joinToString(", ") { fmtNum(it.number) }})" else "") +
+                    ". גוגל בדרך כלל שומרת אנשי קשר שנמחקו באשפה של Google Contacts למשך 30 יום. היסטוריית השיחות לא נמחקת.", fontSize = 15.sp)
+            },
+            confirmButton = { TextButton(onClick = {
+                askDelete = false
+                if (Act.delete(ctx, c)) { toast(ctx, "איש הקשר נמחק"); onBack() } else toast(ctx, "המחיקה נכשלה")
+            }) { Text("מחק", color = MissedRed, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("ביטול") } })
     }
     if (pickTags && c != null) {
         val mine = Store.tagsOf(c.lookup)

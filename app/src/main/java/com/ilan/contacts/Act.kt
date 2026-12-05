@@ -87,6 +87,14 @@ object Act {
         Repo.refresh(ctx)
     }
 
+    /** deletes the contact from the phone (and its account); our tags / note for it are removed too */
+    fun delete(ctx: Context, c: Contact): Boolean {
+        if (!canWrite(ctx)) return false
+        val ok = runCatching { ctx.contentResolver.delete(ContactsContract.Contacts.getLookupUri(c.id, c.lookup), null, null) > 0 }.getOrDefault(false)
+        if (ok) { Store.forgetContact(c.lookup); Repo.refresh(ctx) }
+        return ok
+    }
+
     private fun rawIds(ctx: Context, contactId: Long): List<Long> {
         val out = ArrayList<Long>()
         ctx.contentResolver.query(ContactsContract.RawContacts.CONTENT_URI, arrayOf(ContactsContract.RawContacts._ID),

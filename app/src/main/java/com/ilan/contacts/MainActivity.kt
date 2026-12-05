@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Repo.refresh(this)
+        ContactsWidget.updateAll(this)
         if (voiceOnResume) { voiceOnResume = false; mainHandler.postDelayed({ startVoice() }, 250) }
     }
 

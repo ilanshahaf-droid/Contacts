@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -164,6 +165,9 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+            // the sections below follow the order chosen in Settings
+            val blocks = mapOf<String, LazyListScope.() -> Unit>(
+                "phones" to {
             // numbers
             if (c != null && c.phones.isNotEmpty()) {
                 item { DayHeader("מספרי טלפון") }
@@ -182,6 +186,8 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+                },
+                "emails" to {
             if (c != null && c.emails.isNotEmpty()) {
                 item { DayHeader("מייל") }
                 itemsIndexed(c.emails, key = { _, e -> "e" + e.address }) { i, e ->
@@ -198,6 +204,8 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+                },
+                "sms" to {
             // last SMS (from "ההודעות שלי" / any SMS app)
             sms?.let { m ->
                 item {
@@ -214,6 +222,8 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+                },
+                "tags" to {
             if (c != null) {
                 item {
                     DayHeader("תגיות")
@@ -228,6 +238,10 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+                },
+                "note" to {
+            if (c != null) {
                 item {
                     DayHeader("מי זה / הערה אישית")
                     var text by remember(c.lookup) { mutableStateOf(Store.note(c.lookup)) }
@@ -243,6 +257,8 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+                },
+                "history" to {
             // call history, grouped by day like the phone app
             if (history.isEmpty()) item { DayHeader("אין שיחות ביומן") }
             else {
@@ -258,6 +274,9 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+                }
+            )
+            Store.sectionOrder().forEach { blocks[it]?.invoke(this) }
             item { Spacer(Modifier.navigationBarsPadding()) }
         }
     }

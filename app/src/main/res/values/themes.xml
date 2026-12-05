@@ -1,2 +1,5 @@
 <resources><style name="Theme.Contacts" parent="android:Theme.Material.Light.NoActionBar">
-<item name="android:statusBarColor">#F2F3F7</item><item name="android:windowBackground">#F2F3F7</item><item name="android:windowLightStatusBar">true</item></style></resources>
+<item name="android:statusBarColor">#F2F3F7</item><item name="android:windowBackground">#F2F3F7</item><item name="android:windowLightStatusBar">true</item></style><style name="Theme.Folder" parent="android:Theme.Translucent.NoTitleBar">
+<item name="android:windowBackground">@android:color/transparent</item><item name="android:windowIsTranslucent">true</item>
+<item name="android:backgroundDimEnabled">false</item><item name="android:statusBarColor">@android:color/transparent</item></style>
+</resources>

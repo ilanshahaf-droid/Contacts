@@ -137,6 +137,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                     listOf(3, 7, 14, 30).forEach { d -> TagChip("$d ימים", s.returnDays == d) { Store.setSettings(s.copy(returnDays = d)) } }
                 }
             }
+            item { DayHeader("סדר השדות בדף איש קשר") }
+            items(Store.sectionOrder(), key = { "sec$it" }) { k ->
+                val order = Store.sectionOrder()
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${order.indexOf(k) + 1}.  ${Store.SECTION_NAMES[k]}", fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { Store.moveSection(k, -1) }, enabled = order.first() != k) { Icon(Icons.Filled.KeyboardArrowUp, "למעלה") }
+                    IconButton(onClick = { Store.moveSection(k, 1) }, enabled = order.last() != k) { Icon(Icons.Filled.KeyboardArrowDown, "למטה") }
+                }
+            }
+            item {
+                TextButton(onClick = { Store.setSettings(Store.settings.copy(sections = Settings().sections)) }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Text("חזרה לסדר ברירת המחדל")
+                }
+            }
             item {
                 DayHeader("שיחה נכנסת")
                 SwitchRow("כרטיס מידע בשיחה נכנסת", "תגיות, הערה, סיכום השיחה האחרונה ופגישה היום — רק כשיש מה להציג", s.callCard) {

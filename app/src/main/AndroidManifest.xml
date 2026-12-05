@@ -69,6 +69,18 @@
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
 
+        <!-- contacts widget: one contact, or a button that opens a folder of contacts -->
+        <receiver android:name=".ContactsWidget" android:exported="true" android:label="@string/widget_contacts_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_contacts_info" />
+        </receiver>
+        <activity android:name=".WidgetConfigActivity" android:exported="true" android:theme="@style/Theme.Contacts"
+            android:label="@string/widget_contacts_name" android:taskAffinity="com.ilan.contacts.widgetconfig" android:excludeFromRecents="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <activity android:name=".WidgetFolderActivity" android:exported="false" android:theme="@style/Theme.Folder"
+            android:taskAffinity="com.ilan.contacts.folder" android:excludeFromRecents="true" android:launchMode="singleTask" />
+
         <!-- Quick Settings tile: voice command -->
         <service android:name=".VoiceTileService" android:exported="true" android:label="@string/sc_voice"
             android:icon="@drawable/ic_mic" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

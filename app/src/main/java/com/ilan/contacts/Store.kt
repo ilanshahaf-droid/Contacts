@@ -19,7 +19,8 @@ data class Settings(
     val blockSpam: Boolean = true,      // reject calls from numbers marked as spam
     val bdayNotif: Boolean = true,      // birthday notification in the morning
     val summaryNotif: Boolean = true,   // evening "calls waiting for you"
-    val summaryHour: Int = 20
+    val summaryHour: Int = 20,
+    val sections: String = "phones,emails,sms,tags,note,history"   // order of the contact page
 )
 
 /** Everything that is ours (not in the phone's contacts): tags, notes, call notes, handled missed calls, settings */
@@ -67,6 +68,19 @@ object Store {
 
     // ---- writes
     fun setSettings(s: Settings) { st = s; save() }
+
+    val SECTION_NAMES = linkedMapOf("phones" to "מספרי טלפון", "emails" to "מייל", "sms" to "הודעה אחרונה",
+        "tags" to "תגיות", "note" to "מי זה / הערה אישית", "history" to "היסטוריית שיחות")
+    /** the contact-page sections in the chosen order (new sections are added at the end) */
+    fun sectionOrder(): List<String> {
+        val chosen = settings.sections.split(",").filter { it in SECTION_NAMES }.distinct()
+        return chosen + SECTION_NAMES.keys.filter { it !in chosen }
+    }
+    fun moveSection(key: String, dir: Int) {
+        val l = sectionOrder().toMutableList(); val i = l.indexOf(key); val j = i + dir
+        if (i < 0 || j < 0 || j >= l.size) return
+        l[i] = l[j]; l[j] = key; setSettings(st.copy(sections = l.joinToString(",")))
+    }
     fun setLastTab(t: String) { if (st.lastTab != t) { st = st.copy(lastTab = t); save() } }
 
     fun toggleTag(lookup: String, tag: String) {
@@ -124,7 +138,7 @@ object Store {
         o.put("spam", JSONObject().also { j -> spam.forEach { (k, v) -> j.put(k, v) } })
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
             .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones)
-            .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour))
+            .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour).put("sections", st.sections))
         return o
     }
 
@@ -141,7 +155,7 @@ object Store {
             st = Settings(s.optInt("themeMode", d.themeMode), s.optLong("accent", d.accent), s.optInt("returnDays", d.returnDays),
                 s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall),
                 s.optBoolean("callCard", d.callCard), s.optBoolean("blockSpam", d.blockSpam), s.optBoolean("bdayNotif", d.bdayNotif),
-                s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour))
+                s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour), s.optString("sections", d.sections))
         }
     }
 

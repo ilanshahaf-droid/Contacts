@@ -290,7 +290,7 @@ fun TagChip(text: String, selected: Boolean, small: Boolean = false, onClick: ((
 // ------------------------------------------------------------------ recording player
 
 @Composable
-fun RecPlayer(rec: Rec, onClose: () -> Unit) {
+fun RecPlayer(rec: Rec, call: Call? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val mp = remember(rec.uri) { MediaPlayer() }
     var playing by remember(rec.uri) { mutableStateOf(false) }
@@ -330,7 +330,7 @@ fun RecPlayer(rec: Rec, onClose: () -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { openRec(ctx, rec) }) { Text("פתח באפליקציה") }
-            TextButton(onClick = { transcribe(ctx, rec) }) { Text("תמלול") }
+            TextButton(onClick = { transcribe(ctx, rec, call) }) { Text(if (call != null) "תמלול לסיכום" else "תמלול") }
             TextButton(onClick = { shareRec(ctx, rec) }) { Text("שיתוף") }
         }
     }
@@ -347,10 +347,14 @@ fun shareRec(ctx: Context, rec: Rec) = runCatching {
 }
 
 /** sends the recording to "סדר יום" for transcription */
-fun transcribe(ctx: Context, rec: Rec) {
+fun transcribe(ctx: Context, rec: Rec, call: Call? = null) {
     val i = Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, rec.uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).setPackage(Act.REMINDERS)
-    try { ctx.startActivity(i) } catch (_: Exception) { toast(ctx, "\"סדר יום\" לא מותקן") }
+    if (call != null) i.putExtra("replyKey", call.key)     // "סדר יום" sends the text back -> saved as this call's summary
+    try {
+        ctx.startActivity(i)
+        if (call != null) toast(ctx, "כשהתמלול יסתיים הוא יישמר כסיכום של השיחה")
+    } catch (_: Exception) { toast(ctx, "\"סדר יום\" לא מותקן") }
 }
 
 // ------------------------------------------------------------------ dialogs

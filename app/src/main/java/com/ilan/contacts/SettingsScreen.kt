@@ -1,6 +1,10 @@
 package com.ilan.contacts
 
 import android.Manifest
+import android.app.role.RoleManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,6 +58,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Composable
+fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp)
+            if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, color = LocalPal.current.sub)
+        }
+        Switch(checked, onChange)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -62,6 +77,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     var rename by remember { mutableStateOf<String?>(null) }
     var addTag by remember { mutableStateOf(false) }
     var delTag by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }
+        lifecycle.lifecycle.addObserver(obs); onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
+    val overlayOk = remember(tick) { android.provider.Settings.canDrawOverlays(ctx) }
+    val screening = remember(tick) { screeningActive(ctx) }
+    val notifOk = remember(tick) { Build.VERSION.SDK_INT < 33 || has(ctx, Manifest.permission.POST_NOTIFICATIONS) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
@@ -109,6 +135,45 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Text("\"להחזיר שיחה\" מציג שיחות שלא נענו מ:", fontSize = 15.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp))
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(3, 7, 14, 30).forEach { d -> TagChip("$d ימים", s.returnDays == d) { Store.setSettings(s.copy(returnDays = d)) } }
+                }
+            }
+            item {
+                DayHeader("שיחה נכנסת")
+                SwitchRow("כרטיס מידע בשיחה נכנסת", "תגיות, הערה, סיכום השיחה האחרונה ופגישה היום — רק כשיש מה להציג", s.callCard) {
+                    Store.setSettings(s.copy(callCard = it))
+                }
+                if (!overlayOk) TextButton(onClick = {
+                    runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))) }
+                }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אפשר הצגה מעל מסך השיחה (בלי זה תופיע התראה)") }
+            }
+            item {
+                DayHeader("ספאם")
+                SwitchRow("חסימת מספרים שסומנו כספאם", if (screening) "חסימה פעילה" else "צריך לאשר לאפליקציה לסנן שיחות", s.blockSpam) {
+                    Store.setSettings(s.copy(blockSpam = it))
+                }
+                if (!screening && Build.VERSION.SDK_INT >= 29) TextButton(onClick = {
+                    runCatching { roleLauncher.launch(ctx.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)) }
+                }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("הפעל סינון שיחות") }
+                val spamList = Store.spamList()
+                if (spamList.isEmpty()) Text("אין מספרים מסומנים. מסמנים מתוך דף איש קשר או מספר ← ⋮", fontSize = 13.sp,
+                    color = LocalPal.current.sub, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                spamList.forEach { n ->
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fmtNum("0$n"), fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { Store.setSpam(listOf(n), false) }) { Text("הסר") }
+                    }
+                }
+            }
+            item {
+                DayHeader("התראות")
+                if (!notifOk) TextButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    modifier = Modifier.padding(horizontal = 12.dp)) { Text("אפשר התראות") }
+                SwitchRow("ימי הולדת", "התראה ב-9:00 עם כפתור ברכה בוואטסאפ", s.bdayNotif) { Store.setSettings(s.copy(bdayNotif = it)) }
+                SwitchRow("סיכום ערב", "כמה שיחות עוד מחכות לך — רק אם יש", s.summaryNotif) {
+                    Store.setSettings(s.copy(summaryNotif = it)); Daily.schedule(ctx)
+                }
+                if (s.summaryNotif) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(18, 20, 21, 22).forEach { h -> TagChip("$h:00", s.summaryHour == h) { Store.setSettings(s.copy(summaryHour = h)); Daily.schedule(ctx) } }
                 }
             }
             item {

@@ -31,10 +31,16 @@ object Act {
         catch (_: Exception) { runCatching { ctx.startActivity(i) }.onFailure { toast(ctx, "לא נמצאה אפליקציית הודעות") } }
     }
 
-    fun whatsapp(ctx: Context, number: String) {
+    fun waUri(number: String, text: String = ""): Uri {
         var d = number.filter { it.isDigit() }
         if (d.startsWith("0")) d = "972" + d.substring(1)
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d"))
+        return Uri.parse("https://wa.me/$d" + if (text.isNotBlank()) "?text=" + Uri.encode(text) else "")
+    }
+
+    fun greeting(name: String) = "מזל טוב ${name.trim().substringBefore(' ')}! 🎂🎉 המון בריאות, אושר והצלחה"
+
+    fun whatsapp(ctx: Context, number: String, text: String = "") {
+        val i = Intent(Intent.ACTION_VIEW, waUri(number, text))
         try { ctx.startActivity(Intent(i).setPackage("com.whatsapp")) }
         catch (_: Exception) { runCatching { ctx.startActivity(i) } }
     }

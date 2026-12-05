@@ -1,0 +1,308 @@
+package com.ilan.contacts
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.CallScreeningService
+import android.telephony.TelephonyManager
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import java.util.Calendar
+
+// ====================================================================== incoming-call card
+
+data class CallerInfo(val title: String, val spam: Boolean, val tags: List<String>, val note: String, val last: String, val meeting: String)
+
+object Caller {
+    /** what we know about this number; null when there is nothing worth showing (the phone already shows the name) */
+    fun build(ctx: Context, number: String): CallerInfo? {
+        Store.init(ctx)
+        val n = norm(number)
+        val spam = Store.isSpam(n)
+        var name: String? = null
+        var lookup: String? = null
+        if (has(ctx, Manifest.permission.READ_CONTACTS) && number.isNotBlank()) runCatching {
+            ctx.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.LOOKUP_KEY), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { name = c.getString(0); lookup = c.getString(1) }
+            }
+        }
+        val lk = lookup
+        val tags = lk?.let { Store.tagsOf(it).toList() } ?: emptyList()
+        val note = lk?.let { Store.note(it) } ?: ""
+        val last = Store.lastCallNote(n)?.let { (t, txt) -> "${dayLabel(t)}: ${txt.removePrefix("🎙️ תמלול:").trim()}" } ?: ""
+        val nm = name?.trim().orEmpty()
+        val meeting = if (nm.length < 2) "" else CalRepo.today(ctx).firstOrNull { e ->
+            e.title.contains(nm) || nm.substringBefore(' ').let { f -> f.length >= 3 && Regex("(^|[^\\p{L}])[והלבמש]?" + Regex.escape(f) + "($|[^\\p{L}])").containsMatchIn(e.title) }
+        }?.let { (if (it.allDay) "היום" else hm(it.begin)) + " · " + it.title } ?: ""
+        if (!spam && tags.isEmpty() && note.isBlank() && last.isBlank() && meeting.isBlank()) return null
+        return CallerInfo(name ?: fmtNum(number).trim('⁦', '⁩'), spam, tags, note, last, meeting)
+    }
+}
+
+object CardOverlay {
+    const val NOTIF_ID = 7001
+    private var view: View? = null
+
+    fun show(ctx: Context, info: CallerInfo) {
+        if (!Settings.canDrawOverlays(ctx)) { Notifs.caller(ctx, info); return }
+        hide(ctx)
+        runCatching {
+            val wm = ctx.getSystemService(WindowManager::class.java)
+            val dm = ctx.resources.displayMetrics
+            fun d(v: Int) = (v * dm.density).toInt()
+            val dark = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val fg = if (dark) 0xFFF3F4F6.toInt() else 0xFF111318.toInt()
+            val sub = if (dark) 0xFFB0B6C0.toInt() else 0xFF5B6270.toInt()
+            val root = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(d(18), d(14), d(18), d(12))
+                background = GradientDrawable().apply { cornerRadius = d(26).toFloat(); setColor(if (dark) 0xF2202126.toInt() else 0xF7FFFFFF.toInt()) }
+                elevation = d(10).toFloat()
+            }
+            fun tv(text: String, size: Float, color: Int, bold: Boolean = false, lines: Int = 3) = TextView(ctx).apply {
+                this.text = text; textSize = size; setTextColor(color); maxLines = lines
+                ellipsize = android.text.TextUtils.TruncateAt.END; textDirection = View.TEXT_DIRECTION_RTL
+                if (bold) setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, d(3), 0, d(3))
+            }
+            root.addView(tv(info.title, 19f, fg, bold = true, lines = 1))
+            if (info.spam) root.addView(tv("⚠️ המספר סומן כספאם", 15f, 0xFFE5483E.toInt(), bold = true))
+            if (info.tags.isNotEmpty()) root.addView(tv("🏷️ " + info.tags.joinToString(" · "), 14f, 0xFF3D63FF.toInt(), lines = 1))
+            if (info.meeting.isNotBlank()) root.addView(tv("📅 " + info.meeting, 14f, 0xFFB87306.toInt(), lines = 1))
+            if (info.note.isNotBlank()) root.addView(tv(info.note, 15f, fg))
+            if (info.last.isNotBlank()) root.addView(tv("📝 שיחה אחרונה — " + info.last, 14f, sub))
+            root.addView(tv("אנשי הקשר שלי · הקש כדי להסתיר", 11f, sub, lines = 1).apply { setPadding(0, d(6), 0, 0) })
+            root.setOnClickListener { hide(ctx) }
+            @Suppress("DEPRECATION")
+            val lp = WindowManager.LayoutParams(dm.widthPixels - d(28), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED, PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = (dm.heightPixels * 0.40).toInt()
+            }
+            wm.addView(root, lp)
+            view = root
+            mainHandler.postDelayed({ hide(ctx) }, 60_000)
+        }.onFailure { Notifs.caller(ctx, info) }
+    }
+
+    fun hide(ctx: Context) {
+        view?.let { v -> runCatching { ctx.getSystemService(WindowManager::class.java).removeViewImmediate(v) } }
+        view = null
+        runCatching { NotificationManagerCompat.from(ctx).cancel(NOTIF_ID) }
+    }
+}
+
+/** ringing -> show the card; answered / ended -> hide it */
+class PhoneStateReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        if (i.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
+        val app = ctx.applicationContext
+        when (i.getStringExtra(TelephonyManager.EXTRA_STATE)) {
+            TelephonyManager.EXTRA_STATE_RINGING -> {
+                @Suppress("DEPRECATION") val num = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) ?: return
+                Store.init(app)
+                if (!Store.settings.callCard) return
+                val pr = goAsync()
+                Thread {
+                    val info = runCatching { Caller.build(app, num) }.getOrNull()
+                    mainHandler.post { if (info != null) CardOverlay.show(app, info); pr.finish() }
+                }.start()
+            }
+            else -> CardOverlay.hide(app)
+        }
+    }
+}
+
+// ====================================================================== spam blocking
+
+fun screeningActive(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 29 &&
+    runCatching { ctx.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING) }.getOrDefault(false)
+
+/** the phone asks us about incoming calls from numbers that are not in the contacts; spam ones are rejected */
+class SpamScreeningService : CallScreeningService() {
+    override fun onScreenCall(details: android.telecom.Call.Details) {
+        Store.init(this)
+        val num = details.handle?.schemeSpecificPart ?: ""
+        val incoming = Build.VERSION.SDK_INT < 29 || details.callDirection == android.telecom.Call.Details.DIRECTION_INCOMING
+        val block = incoming && Store.settings.blockSpam && Store.isSpam(norm(num))
+        val r = CallResponse.Builder().apply {
+            if (block) { setDisallowCall(true); setRejectCall(true); setSkipNotification(true); setSkipCallLog(false) }
+        }.build()
+        respondToCall(details, r)
+        if (block) Notifs.blocked(this, num)
+    }
+}
+
+// ====================================================================== transcript from "סדר יום"
+
+/** the transcript of a call recording arrives here and is saved as that call's summary */
+class TranscriptReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        val key = i.getStringExtra("key") ?: return
+        val text = i.getStringExtra("text")?.trim().orEmpty()
+        if (text.isEmpty()) return
+        Store.init(ctx.applicationContext)
+        val old = Store.callNoteByKey(key)
+        val mark = "🎙️ תמלול:"
+        val mine = old.substringBefore(mark).trim()       // what the user wrote himself stays on top
+        Store.setCallNoteKey(key, if (mine.isEmpty()) "$mark\n$text" else "$mine\n\n$mark\n$text")
+    }
+}
+
+// ====================================================================== last SMS
+
+object SmsRepo {
+    data class Msg(val body: String, val date: Long, val sent: Boolean)
+
+    fun last(ctx: Context, numbers: List<String>): Msg? {
+        if (!has(ctx, Manifest.permission.READ_SMS) || numbers.isEmpty()) return null
+        val variants = numbers.flatMap { n ->
+            val nn = norm(n)
+            listOf(n, n.filter { it.isDigit() || it == '+' }, "+972$nn", "0$nn", "972$nn").filter { it.length > 2 }
+        }.distinct().take(40)
+        val sel = "${Telephony.Sms.ADDRESS} IN (${variants.joinToString(",") { "?" }})"
+        return runCatching {
+            ctx.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+                sel, variants.toTypedArray(), "${Telephony.Sms.DATE} DESC")?.use { c ->
+                if (c.moveToFirst()) Msg(c.getString(0) ?: "", c.getLong(1), c.getInt(2) == Telephony.Sms.MESSAGE_TYPE_SENT) else null
+            }
+        }.getOrNull()
+    }
+}
+
+// ====================================================================== notifications + daily alarms
+
+object Notifs {
+    private const val CH_CALLER = "caller"
+    private const val CH_DAILY = "daily"
+    private const val CH_BLOCKED = "blocked"
+
+    private fun channels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_CALLER, "כרטיס שיחה נכנסת", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_DAILY, "ימי הולדת ושיחות שמחכות", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_BLOCKED, "שיחות ספאם שנחסמו", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    private fun can(ctx: Context) = Build.VERSION.SDK_INT < 33 || has(ctx, Manifest.permission.POST_NOTIFICATIONS)
+
+    fun open(ctx: Context, code: Int, action: String = Intent.ACTION_MAIN, lookup: String? = null): PendingIntent {
+        val i = Intent(ctx, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (lookup != null) i.putExtra("openLookup", lookup)
+        return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun post(ctx: Context, id: Int, n: android.app.Notification) { if (can(ctx)) runCatching { NotificationManagerCompat.from(ctx).notify(id, n) } }
+
+    fun caller(ctx: Context, info: CallerInfo) {
+        channels(ctx)
+        val text = listOf(if (info.spam) "⚠️ סומן כספאם" else "", info.tags.joinToString(" · "), info.meeting.let { if (it.isBlank()) "" else "📅 $it" },
+            info.note, info.last.let { if (it.isBlank()) "" else "📝 $it" }).filter { it.isNotBlank() }.joinToString("\n")
+        post(ctx, CardOverlay.NOTIF_ID, NotificationCompat.Builder(ctx, CH_CALLER).setSmallIcon(R.drawable.ic_person)
+            .setContentTitle(info.title).setContentText(text.substringBefore('\n')).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_STATUS).setTimeoutAfter(90_000).setAutoCancel(true).build())
+    }
+
+    fun blocked(ctx: Context, number: String) {
+        channels(ctx)
+        post(ctx, 7002, NotificationCompat.Builder(ctx, CH_BLOCKED).setSmallIcon(R.drawable.ic_missed)
+            .setContentTitle("נחסמה שיחת ספאם").setContentText(fmtNum(number)).setContentIntent(open(ctx, 30))
+            .setAutoCancel(true).build())
+    }
+
+    fun birthdays(ctx: Context) {
+        Store.init(ctx)
+        if (!Store.settings.bdayNotif) return
+        channels(ctx)
+        val today = ContactsRepo.load(ctx).filter { !it.noName && it.birthday.isNotBlank() && bdayNext(it.birthday)?.first == 0 }
+        today.take(6).forEachIndexed { idx, c ->
+            val age = bdayNext(c.birthday)?.second
+            val num = c.phones.firstOrNull()?.number
+            val b = NotificationCompat.Builder(ctx, CH_DAILY).setSmallIcon(R.drawable.ic_person)
+                .setContentTitle("🎂 יום הולדת ל${c.name}").setContentText(if (age != null) "חוגג/ת היום $age" else "היום יום ההולדת")
+                .setContentIntent(open(ctx, 100 + idx, lookup = c.lookup)).setAutoCancel(true)
+            if (num != null) b.addAction(0, "ברכה בוואטסאפ", PendingIntent.getActivity(ctx, 200 + idx,
+                Intent(Intent.ACTION_VIEW, Act.waUri(num, Act.greeting(c.name))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            post(ctx, 7100 + idx, b.build())
+        }
+    }
+
+    fun summary(ctx: Context) {
+        Store.init(ctx)
+        if (!Store.settings.summaryNotif) return
+        channels(ctx)
+        val pend = Repo.pendingOf(CallsRepo.load(ctx))
+        if (pend.isEmpty()) return
+        val names = pend.take(6).map { p -> Caller.nameOf(ctx, p.number) ?: p.last.cachedName?.takeIf { it.isNotBlank() } ?: fmtNum(p.number) }
+        val title = if (pend.size == 1) "שיחה אחת עוד מחכה לך" else "${pend.size} שיחות עוד מחכות לך"
+        post(ctx, 7200, NotificationCompat.Builder(ctx, CH_DAILY).setSmallIcon(R.drawable.ic_missed)
+            .setContentTitle(title).setContentText(names.joinToString(", "))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(names.joinToString("\n")))
+            .setContentIntent(open(ctx, 300, "com.ilan.contacts.RETURN")).setAutoCancel(true).build())
+    }
+}
+
+fun Caller.nameOf(ctx: Context, number: String): String? = runCatching {
+    if (!has(ctx, Manifest.permission.READ_CONTACTS)) return null
+    ctx.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+        arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+}.getOrNull()
+
+object Daily {
+    fun schedule(ctx: Context) {
+        Store.init(ctx)
+        set(ctx, "BDAY", 9, 21)
+        set(ctx, "SUMMARY", Store.settings.summaryHour, 22)
+    }
+
+    private fun set(ctx: Context, kind: String, hour: Int, code: Int) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(ctx, code, Intent(ctx, DailyReceiver::class.java).setAction("com.ilan.contacts.DAILY_$kind"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val c = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        if (c.timeInMillis <= System.currentTimeMillis() + 60_000) c.add(Calendar.DAY_OF_YEAR, 1)
+        runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.timeInMillis, pi) }
+    }
+}
+
+class DailyReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        val app = ctx.applicationContext
+        val pr = goAsync()
+        Thread {
+            try {
+                when (i.action) {
+                    "com.ilan.contacts.DAILY_BDAY" -> Notifs.birthdays(app)
+                    "com.ilan.contacts.DAILY_SUMMARY" -> Notifs.summary(app)
+                }
+                Daily.schedule(app)
+            } catch (_: Throwable) { } finally { pr.finish() }
+        }.start()
+    }
+}

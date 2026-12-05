@@ -24,13 +24,14 @@ import java.util.Calendar
 import java.util.Locale
 import android.provider.ContactsContract.CommonDataKinds.Phone as CPhone
 import android.provider.ContactsContract.CommonDataKinds.Email as CEmail
+import android.provider.ContactsContract.CommonDataKinds.Event as CEvent
 
 data class Phone(val number: String, val norm: String, val label: String)
 data class Email(val address: String, val label: String)
 
 data class Contact(
     val id: Long, val lookup: String, val name: String, val photo: String?, val starred: Boolean,
-    val phones: List<Phone>, val nickname: String, val emails: List<Email> = emptyList()
+    val phones: List<Phone>, val nickname: String, val emails: List<Email> = emptyList(), val birthday: String = ""
 ) {
     /** no real name: empty, or just a phone number */
     val noName: Boolean get() = name.isBlank() || name.none { it.isLetter() }
@@ -88,6 +89,31 @@ fun callTypeText(c: Call): String = when (c.type) {
     else -> "שיחה נכנסת"
 }
 
+/** birthday stored as "1950-03-12" or "--03-12": (year or null, month, day) */
+fun bdayParts(s: String): Triple<Int?, Int, Int>? {
+    Regex("^(\\d{4})-(\\d{1,2})-(\\d{1,2})").find(s)?.let { return Triple(it.groupValues[1].toInt().takeIf { y -> y > 1900 }, it.groupValues[2].toInt(), it.groupValues[3].toInt()) }
+    Regex("^-{1,2}(\\d{1,2})-(\\d{1,2})").find(s)?.let { return Triple(null, it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+    Regex("^(\\d{1,2})[./](\\d{1,2})[./](\\d{4})").find(s)?.let { return Triple(it.groupValues[3].toInt(), it.groupValues[2].toInt(), it.groupValues[1].toInt()) }
+    return null
+}
+
+/** days until the next birthday (0 = today) and the age reached then (null if no year) */
+fun bdayNext(s: String): Pair<Int, Int?>? {
+    val (y, m, d) = bdayParts(s) ?: return null
+    val today = java.time.LocalDate.now()
+    fun on(year: Int) = runCatching { java.time.LocalDate.of(year, m, d) }.getOrElse { java.time.LocalDate.of(year, m, 28) }
+    var next = on(today.year)
+    if (next.isBefore(today)) next = on(today.year + 1)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(today, next).toInt()
+    return days to y?.let { next.year - it }
+}
+
+fun bdayText(s: String): String {
+    val (_, m, d) = bdayParts(s) ?: return ""
+    val months = listOf("בינואר", "בפברואר", "במרץ", "באפריל", "במאי", "ביוני", "ביולי", "באוגוסט", "בספטמבר", "באוקטובר", "בנובמבר", "בדצמבר")
+    return "$d ${months.getOrElse(m - 1) { "" }}"
+}
+
 fun has(ctx: Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 val mainHandler = Handler(Looper.getMainLooper())
 fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
@@ -132,6 +158,13 @@ object ContactsRepo {
                 }
             }
         }
+        val bdays = HashMap<Long, String>()
+        runCatching {
+            cr.query(ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data.CONTACT_ID, CEvent.START_DATE),
+                "${ContactsContract.Data.MIMETYPE}=? AND ${CEvent.TYPE}=?", arrayOf(CEvent.CONTENT_ITEM_TYPE, CEvent.TYPE_BIRTHDAY.toString()), null)?.use { c ->
+                while (c.moveToNext()) { val v = c.getString(1); if (!v.isNullOrBlank()) bdays[c.getLong(0)] = v.trim() }
+            }
+        }
         val nicks = HashMap<Long, String>()
         runCatching {
             cr.query(ContactsContract.Data.CONTENT_URI, arrayOf(ContactsContract.Data.CONTACT_ID, Nickname.NAME),
@@ -147,7 +180,7 @@ object ContactsRepo {
                 while (c.moveToNext()) {
                     val id = c.getLong(0)
                     out += Contact(id, c.getString(1) ?: id.toString(), c.getString(2) ?: "", c.getString(3),
-                        c.getInt(4) == 1, phones[id] ?: emptyList(), nicks[id] ?: "", emails[id] ?: emptyList())
+                        c.getInt(4) == 1, phones[id] ?: emptyList(), nicks[id] ?: "", emails[id] ?: emptyList(), bdays[id] ?: "")
                 }
             }
         }
@@ -207,7 +240,7 @@ object Snapshot {
         o.put("c", org.json.JSONArray().also { a -> contacts.forEach { c ->
             a.put(org.json.JSONArray().put(c.id).put(c.lookup).put(c.name).put(c.photo ?: "").put(if (c.starred) 1 else 0).put(c.nickname)
                 .put(org.json.JSONArray().also { p -> c.phones.forEach { p.put(it.number).put(it.label) } })
-                .put(org.json.JSONArray().also { m -> c.emails.forEach { m.put(it.address).put(it.label) } }))
+                .put(org.json.JSONArray().also { m -> c.emails.forEach { m.put(it.address).put(it.label) } }).put(c.birthday))
         } })
         o.put("k", org.json.JSONArray().also { a -> calls.take(400).forEach { k ->
             a.put(org.json.JSONArray().put(k.id).put(k.number).put(k.cachedName ?: "").put(k.type).put(k.date).put(k.duration))
@@ -225,7 +258,7 @@ object Snapshot {
             val p = x.getJSONArray(6); val m = x.getJSONArray(7)
             Contact(x.getLong(0), x.getString(1), x.getString(2), x.getString(3).ifEmpty { null }, x.getInt(4) == 1,
                 (0 until p.length() / 2).map { j -> val n = p.getString(j * 2); Phone(n, norm(n), p.getString(j * 2 + 1)) }, x.getString(5),
-                (0 until m.length() / 2).map { j -> Email(m.getString(j * 2), m.getString(j * 2 + 1)) })
+                (0 until m.length() / 2).map { j -> Email(m.getString(j * 2), m.getString(j * 2 + 1)) }, x.optString(8, ""))
         }
         val ka = o.getJSONArray("k")
         val calls = (0 until ka.length()).map { i ->
@@ -407,7 +440,9 @@ object Repo {
     }
 
     /** missed calls not yet returned (a later outgoing / answered call, or "handled", clears them) */
-    fun pending(): List<Pending> {
+    fun pending(): List<Pending> = pendingOf(calls)
+
+    fun pendingOf(calls: List<Call>): List<Pending> {
         val since = System.currentTimeMillis() - Store.settings.returnDays * 24L * 3600_000
         val res = ArrayList<Pending>()
         for ((n, list) in calls.groupBy { it.norm }) {

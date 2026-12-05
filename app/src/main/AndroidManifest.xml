@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- call recordings (Recordings/Call) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -43,6 +48,26 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- incoming call: info card -->
+        <receiver android:name=".PhoneStateReceiver" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.PHONE_STATE" /></intent-filter>
+        </receiver>
+
+        <!-- spam blocking (needs the "call screening" role) -->
+        <service android:name=".SpamScreeningService" android:exported="true" android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter><action android:name="android.telecom.CallScreeningService" /></intent-filter>
+        </service>
+
+        <!-- transcript of a call recording, sent back by "סדר יום" -->
+        <receiver android:name=".TranscriptReceiver" android:exported="true">
+            <intent-filter><action android:name="com.ilan.contacts.TRANSCRIPT" /></intent-filter>
+        </receiver>
+
+        <!-- morning birthdays + evening "calls waiting" -->
+        <receiver android:name=".DailyReceiver" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
 
         <!-- Quick Settings tile: voice command -->
         <service android:name=".VoiceTileService" android:exported="true" android:label="@string/sc_voice"

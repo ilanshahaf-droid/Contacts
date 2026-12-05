@@ -14,7 +14,12 @@ data class Settings(
     val returnDays: Int = 14,          // how far back "להחזיר שיחה" looks
     val lastTab: String = "keypad",
     val dialTones: Boolean = true,      // keypad tones
-    val directCall: Boolean = true      // call straight away (true) or open the dialer first
+    val directCall: Boolean = true,     // call straight away (true) or open the dialer first
+    val callCard: Boolean = true,       // info card on an incoming call
+    val blockSpam: Boolean = true,      // reject calls from numbers marked as spam
+    val bdayNotif: Boolean = true,      // birthday notification in the morning
+    val summaryNotif: Boolean = true,   // evening "calls waiting for you"
+    val summaryHour: Int = 20
 )
 
 /** Everything that is ours (not in the phone's contacts): tags, notes, call notes, handled missed calls, settings */
@@ -26,6 +31,7 @@ object Store {
     private val notes = HashMap<String, String>()                    // lookup -> note
     private val callNotes = HashMap<String, String>()                // call key -> note
     private val handled = HashMap<String, Long>()                    // number -> handled at
+    private val spam = HashMap<String, Long>()                       // number -> marked at
     private var tagList = mutableListOf<String>()
     private var st = Settings()
 
@@ -47,6 +53,15 @@ object Store {
     fun note(lookup: String): String { version; return notes[lookup] ?: "" }
     fun callNote(c: Call): String { version; return callNotes[c.key] ?: "" }
     fun handledAt(norm: String): Long { version; return handled[norm] ?: 0L }
+    fun isSpam(norm: String): Boolean { version; return norm.isNotEmpty() && spam.containsKey(norm) }
+    fun spamList(): List<String> { version; return spam.entries.sortedByDescending { it.value }.map { it.key } }
+    /** newest note written on any call with this number: (call time, note) */
+    fun lastCallNote(norm: String): Pair<Long, String>? {
+        if (norm.isEmpty()) return null
+        return callNotes.entries.filter { it.key.endsWith("_$norm") }
+            .mapNotNull { e -> e.key.substringBefore('_').toLongOrNull()?.let { it to e.value } }.maxByOrNull { it.first }
+    }
+    fun callNoteByKey(key: String): String = callNotes[key] ?: ""
     fun tagCount(t: String): Int { version; return contactTags.values.count { t in it } }
     fun allKeys(): Set<String> = (contactTags.keys + notes.keys).toSet()
 
@@ -67,6 +82,10 @@ object Store {
     }
     fun setNote(lookup: String, text: String) { if (text.isBlank()) notes.remove(lookup) else notes[lookup] = text; save() }
     fun setCallNote(c: Call, text: String) { if (text.isBlank()) callNotes.remove(c.key) else callNotes[c.key] = text; save() }
+    fun setSpam(norms: Collection<String>, on: Boolean) {
+        norms.filter { it.isNotEmpty() }.forEach { if (on) spam[it] = System.currentTimeMillis() else spam.remove(it) }; save()
+    }
+    fun setCallNoteKey(key: String, text: String) { if (text.isBlank()) callNotes.remove(key) else callNotes[key] = text; save() }
     fun markHandled(norm: String) { handled[norm] = System.currentTimeMillis(); save() }
 
     fun addTag(t: String) { val n = t.trim(); if (n.isNotEmpty() && n !in tagList) { tagList += n; save() } }
@@ -102,8 +121,10 @@ object Store {
         o.put("notes", JSONObject().also { j -> notes.forEach { (k, v) -> j.put(k, v) } })
         o.put("callNotes", JSONObject().also { j -> callNotes.forEach { (k, v) -> j.put(k, v) } })
         o.put("handled", JSONObject().also { j -> handled.forEach { (k, v) -> j.put(k, v) } })
+        o.put("spam", JSONObject().also { j -> spam.forEach { (k, v) -> j.put(k, v) } })
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
-            .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones))
+            .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones)
+            .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour))
         return o
     }
 
@@ -114,10 +135,13 @@ object Store {
         o.optJSONObject("notes")?.let { j -> j.keys().forEach { k -> notes[k] = j.getString(k) } }
         o.optJSONObject("callNotes")?.let { j -> j.keys().forEach { k -> callNotes[k] = j.getString(k) } }
         o.optJSONObject("handled")?.let { j -> j.keys().forEach { k -> handled[k] = j.getLong(k) } }
+        spam.clear(); o.optJSONObject("spam")?.let { j -> j.keys().forEach { k -> spam[k] = j.getLong(k) } }
         val d = Settings()
         o.optJSONObject("settings")?.let { s ->
             st = Settings(s.optInt("themeMode", d.themeMode), s.optLong("accent", d.accent), s.optInt("returnDays", d.returnDays),
-                s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall))
+                s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall),
+                s.optBoolean("callCard", d.callCard), s.optBoolean("blockSpam", d.blockSpam), s.optBoolean("bdayNotif", d.bdayNotif),
+                s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour))
         }
     }
 

@@ -71,7 +71,9 @@ class MainActivity : ComponentActivity() {
 
     private fun askPermissions() {
         val p = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS, Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALENDAR, RecRepo.perm())
+            Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALENDAR, RecRepo.perm(),
+            Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE) +
+            (if (android.os.Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList())
         val missing = p.filter { !has(this, it) }
         if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray())
     }
@@ -94,6 +96,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         askPermissions()
         registerObservers()
+        Daily.schedule(this)
         handleIntent(intent)
         setContent { AppTheme { Surface(Modifier.fillMaxSize(), color = LocalPal.current.bg) { Root() } } }
     }
@@ -116,6 +119,7 @@ class MainActivity : ComponentActivity() {
 
     /** launcher shortcuts */
     private fun handleIntent(i: Intent?) {
+        i?.getStringExtra("openLookup")?.let { lk -> i.removeExtra("openLookup"); stack = listOf(Screen.Home, Screen.Person(lk)) }
         when (i?.action) {
             "com.ilan.contacts.RETURN" -> { home(); Ui.tab = "recent"; Ui.recentFilter = "return" }
             "com.ilan.contacts.SEARCH" -> { home(); Ui.tab = "all"; Ui.focusSearch++ }

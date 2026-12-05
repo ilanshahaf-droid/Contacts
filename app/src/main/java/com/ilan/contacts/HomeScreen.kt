@@ -346,9 +346,12 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
                         Avatar(contact?.name ?: "", contact?.photo, contact?.lookup ?: c.norm, 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(Repo.nameFor(c) + (if (g.calls.size > 1) "  (${g.calls.size})" else ""), fontSize = 16.sp,
-                                color = if (c.missed) MissedRed else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(Repo.nameFor(c) + (if (g.calls.size > 1) "  (${g.calls.size})" else ""), fontSize = 16.sp,
+                                    color = if (c.missed) MissedRed else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                                if (Store.isSpam(c.norm)) { Spacer(Modifier.width(6.dp)); SpamBadge() }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CallTypeIcon(c, 14.dp); Spacer(Modifier.width(4.dp))
                                 Text(listOf(hm(c.date), Repo.labelFor(c), fmtDur(c.duration)).filter { it.isNotBlank() }.joinToString(" · "),
@@ -359,7 +362,7 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
                         if (rec != null) MicButton(openRec == c.id) { openRec = if (openRec == c.id) null else c.id }
                         if (c.number.isNotBlank()) IconButton(onClick = { Act.call(ctx, c.number) }) { Icon(Icons.Filled.Call, "התקשר", tint = InGreen) }
                     }
-                    if (rec != null && openRec == c.id) RecPlayer(rec) { openRec = null }
+                    if (rec != null && openRec == c.id) RecPlayer(rec, c) { openRec = null }
                     if (i != gs.size - 1) RowDivider()
                 }
             }
@@ -432,7 +435,10 @@ fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: 
         .groupingBy { it.norm }.eachCount().entries.sortedByDescending { it.value }.take(6).map { it.key }
     BigHeader("מועדפים", if (favs.isEmpty()) "" else "${favs.size} אנשי קשר") { menu() }
     if (!Repo.loaded) return
+    val bdays = Repo.contacts.filter { !it.noName && it.birthday.isNotBlank() }
+        .mapNotNull { c -> bdayNext(c.birthday)?.let { (d, age) -> Triple(c, d, age) } }.filter { it.second <= 14 }.sortedBy { it.second }.take(8)
     LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = LocalBottomSpace.current)) {
+        if (bdays.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { BirthdaysCard(bdays, onContact) }
         if (favs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("עוד אין מועדפים — פתח איש קשר ולחץ על הכוכב ⭐", Modifier.padding(24.dp), textAlign = TextAlign.Center, color = pal.sub)
         }
@@ -448,6 +454,39 @@ fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: 
                 FavTile(c?.name ?: Repo.nameFor(call), c?.photo, c?.lookup ?: n, false,
                     onClick = { if (c != null) onContact(c.lookup) else onNumber(call.number) }, onCall = { Act.call(ctx, call.number) })
             }
+        }
+    }
+}
+
+@Composable
+fun SpamBadge() {
+    Text("ספאם", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold,
+        modifier = Modifier.background(MissedRed, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 1.dp))
+}
+
+/** upcoming birthdays (14 days), with a WhatsApp greeting button */
+@Composable
+fun BirthdaysCard(list: List<Triple<Contact, Int, Int?>>, onContact: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val pal = LocalPal.current
+    Column(Modifier.padding(5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(pal.card).padding(vertical = 6.dp)) {
+        Text("🎂 ימי הולדת קרובים", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.sub, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
+        list.forEachIndexed { i, (c, days, age) ->
+            Row(Modifier.fillMaxWidth().clickable { onContact(c.lookup) }.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Avatar(c.name, c.photo, c.lookup, 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val whenTxt = when (days) { 0 -> "היום! 🎉"; 1 -> "מחר"; else -> "בעוד $days ימים" }
+                    Text(listOf(whenTxt, bdayText(c.birthday), age?.let { "חוגג/ת $it" } ?: "").filter { it.isNotBlank() }.joinToString(" · "),
+                        fontSize = 12.sp, color = if (days == 0) MissedRed else pal.sub)
+                }
+                c.phones.firstOrNull()?.let { p ->
+                    TextButton(onClick = { Act.whatsapp(ctx, p.number, Act.greeting(c.name)) }) { Text(if (days == 0) "ברכה 🎉" else "ברכה") }
+                }
+            }
+            if (i != list.size - 1) RowDivider(64.dp)
         }
     }
 }

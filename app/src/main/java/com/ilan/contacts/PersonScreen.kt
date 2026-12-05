@@ -1,5 +1,16 @@
 package com.ilan.contacts
 
+import android.app.role.RoleManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +91,12 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
     var editNick by remember { mutableStateOf(false) }
     var newTag by remember { mutableStateOf(false) }
     var pickTags by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val norms = c?.norms?.toList() ?: listOf(norm(number)).filter { it.isNotEmpty() }
+    val spam = norms.any { Store.isSpam(it) }
+    val numbers = c?.phones?.map { it.number } ?: listOf(number)
+    val sms by produceState<SmsRepo.Msg?>(null, numbers) { value = withContext(Dispatchers.IO) { SmsRepo.last(ctx, numbers) } }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
     Column(Modifier.fillMaxSize().background(pal.bg)) {
         SubHeader("", onBack) {
@@ -89,6 +106,16 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     else Icon(Icons.Outlined.Star, "הוסף למועדפים")
                 }
                 IconButton(onClick = { Act.edit(ctx, c) }) { Icon(Icons.Filled.Edit, "עריכה") }
+            }
+            if (norms.isNotEmpty()) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "עוד") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text(if (spam) "הסר סימון ספאם" else "סמן כספאם וחסום") }, onClick = {
+                        menu = false
+                        Store.setSpam(norms, !spam)
+                        toast(ctx, if (spam) "הסימון הוסר" else "סומן כספאם")
+                    })
+                }
             }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -102,6 +129,19 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     if (c != null) Text(if (c.nickname.isNotBlank()) "כינוי לעוזר: ${c.nickname}" else "+ כינוי לעוזר (למשל \"אמא\")",
                         fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { editNick = true }.padding(6.dp))
                     if (c != null) Repo.eventFor(c)?.let { MeetingBadge(it) }
+                    if (c != null && c.birthday.isNotBlank()) bdayNext(c.birthday)?.let { (days, age) ->
+                        Text("🎂 " + listOf(bdayText(c.birthday), age?.let { a -> if (days == 0) "חוגג/ת היום $a" else "יחגוג/תחגוג $a" } ?: "",
+                            when (days) { 0 -> "היום!"; 1 -> "מחר"; in 2..30 -> "בעוד $days ימים"; else -> "" }).filter { it.isNotBlank() }.joinToString(" · "),
+                            fontSize = 14.sp, color = if (days == 0) MissedRed else pal.sub, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    if (spam) Column(Modifier.padding(top = 10.dp, start = 24.dp, end = 24.dp).fillMaxWidth()
+                        .background(MissedRed.copy(alpha = 0.10f), RoundedCornerShape(16.dp)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("⚠️ המספר סומן כספאם", color = MissedRed, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        if (!screeningActive(ctx) && Build.VERSION.SDK_INT >= 29) TextButton(onClick = {
+                            runCatching { roleLauncher.launch(ctx.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)) }
+                        }) { Text("הפעל חסימת שיחות") }
+                        else if (Store.settings.blockSpam) Text("שיחות מהמספר הזה נדחות אוטומטית", fontSize = 13.sp, color = pal.sub)
+                    }
                     Spacer(Modifier.height(14.dp))
                 }
             }
@@ -121,6 +161,22 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                     if (c == null) TextButton(onClick = { Act.add(ctx, number) }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp)) {
                         Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("הוסף לאנשי הקשר")
+                    }
+                }
+            }
+            // last SMS (from "ההודעות שלי" / any SMS app)
+            sms?.let { m ->
+                item {
+                    DayHeader("הודעה אחרונה")
+                    CardBox(Modifier.clickable { Act.sms(ctx, main) }) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Top) {
+                            Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue, modifier = Modifier.size(20.dp).padding(top = 2.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text((if (m.sent) "את/ה: " else "") + m.body, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp)
+                                Text(fmtTime(m.date), fontSize = 12.sp, color = pal.sub, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -274,7 +330,7 @@ fun HistoryRow(call: Call, first: Boolean, last: Boolean, recOpen: Boolean, onRe
             if (rec != null) MicButton(recOpen, onRec)
             else if (note.isBlank()) Text("+ סיכום", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp))
         }
-        if (rec != null && recOpen) RecPlayer(rec, onRec)
+        if (rec != null && recOpen) RecPlayer(rec, call, onRec)
         if (!last) RowDivider(18.dp)
     }
 }
@@ -310,7 +366,7 @@ fun RecordingsScreen(onContact: (String) -> Unit, onBack: () -> Unit) {
                             }
                             MicButton(open == r.uri.toString()) { open = if (open == r.uri.toString()) null else r.uri.toString() }
                         }
-                        if (open == r.uri.toString()) RecPlayer(r) { open = null }
+                        if (open == r.uri.toString()) RecPlayer(r, call) { open = null }
                         if (i != rs.size - 1) RowDivider()
                     }
                 }

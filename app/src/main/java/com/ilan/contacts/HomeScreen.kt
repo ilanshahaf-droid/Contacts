@@ -437,7 +437,13 @@ fun EmptyText(t: String) {
 fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
-    val favs = Repo.contacts.filter { it.starred }
+    val order = Store.favOrder()
+    val favs = Repo.contacts.filter { it.starred }.sortedBy { c -> order.indexOf(c.lookup).let { if (it < 0) Int.MAX_VALUE else it } }
+    val reorder = remember { Reorder(canMove = { (it as String).startsWith("f") }, onMove = { from, to ->
+        val cur = Repo.contacts.filter { it.starred }.sortedBy { c -> Store.favOrder().indexOf(c.lookup).let { if (it < 0) Int.MAX_VALUE else it } }.map { it.lookup }
+        val a = cur.indexOf((from as String).drop(1)); val b = cur.indexOf((to as String).drop(1))
+        if (a >= 0 && b >= 0) Store.setFavOrder(cur.moved(a, b))
+    }) }
     val since = System.currentTimeMillis() - 30L * 24 * 3600_000
     val favNorms = favs.flatMap { it.norms }.toSet()
     val frequent = Repo.calls.filter { it.date >= since && it.norm.isNotEmpty() && it.norm !in favNorms }
@@ -451,9 +457,14 @@ fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: 
         if (favs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("עוד אין מועדפים — פתח איש קשר ולחץ על הכוכב ⭐", Modifier.padding(24.dp), textAlign = TextAlign.Center, color = pal.sub)
         }
-        items(favs, key = { "f" + it.id }) { c ->
+        items(favs, key = { "f" + it.lookup }) { c ->
+            val k = "f" + c.lookup
             FavTile(c.name, c.photo, c.lookup, Repo.eventFor(c) != null, onClick = { onContact(c.lookup) },
-                onCall = { c.phones.firstOrNull()?.let { Act.call(ctx, it.number) } })
+                onCall = { c.phones.firstOrNull()?.let { Act.call(ctx, it.number) } },
+                modifier = (if (reorder.key == k) Modifier else Modifier.animateItem()).reorderItem(reorder, k))
+        }
+        if (favs.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("לחיצה ארוכה וגרירה — שינוי הסדר", fontSize = 12.sp, color = pal.sub, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
         }
         if (frequent.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { DayHeader("בשימוש תדיר") }
@@ -501,8 +512,8 @@ fun BirthdaysCard(list: List<Triple<Contact, Int, Int?>>, onContact: (String) ->
 }
 
 @Composable
-fun FavTile(name: String, photo: String?, key: String, meetingToday: Boolean, onClick: () -> Unit, onCall: () -> Unit) {
-    Column(Modifier.padding(5.dp).clip(RoundedCornerShape(22.dp)).background(LocalPal.current.card).clickable(onClick = onClick).padding(vertical = 14.dp),
+fun FavTile(name: String, photo: String?, key: String, meetingToday: Boolean, onClick: () -> Unit, onCall: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.padding(5.dp).clip(RoundedCornerShape(22.dp)).background(LocalPal.current.card).clickable(onClick = onClick).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             Avatar(name, photo, key, 68.dp)

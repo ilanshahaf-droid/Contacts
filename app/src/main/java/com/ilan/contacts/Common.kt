@@ -55,7 +55,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.zIndex
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -285,6 +297,52 @@ fun TagChip(text: String, selected: Boolean, small: Boolean = false, onClick: ((
         .padding(horizontal = if (small) 9.dp else 15.dp, vertical = if (small) 3.dp else 8.dp)) {
         Text(text, fontSize = if (small) 11.sp else 14.sp, color = fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
+}
+
+// ------------------------------------------------------------------ drag to reorder (long press, then move)
+
+class Reorder(private val canMove: (Any) -> Boolean, private val onMove: (Any, Any) -> Unit, private val onEnd: () -> Unit = {}) {
+    val rects = mutableStateMapOf<Any, Rect>()
+    var key by mutableStateOf<Any?>(null); private set
+    private var pos by mutableStateOf(Offset.Zero)
+
+    fun start(k: Any) { val r = rects[k] ?: return; key = k; pos = r.topLeft }
+    fun drag(d: Offset) {
+        val k = key ?: return
+        pos += d
+        val me = rects[k] ?: return
+        val c = pos + Offset(me.width / 2, me.height / 2)
+        val t = rects.entries.firstOrNull { (kk, r) -> kk != k && canMove(kk) && r.contains(c) }?.key
+        if (t != null) onMove(k, t)
+    }
+    fun end() { if (key != null) { key = null; onEnd() } }
+    fun offsetOf(k: Any): Offset = if (k == key) rects[k]?.let { pos - it.topLeft } ?: Offset.Zero else Offset.Zero
+}
+
+/** put on each grid item: long press lifts it, dragging moves it, the others make room */
+@Composable
+fun Modifier.reorderItem(r: Reorder, k: Any): Modifier {
+    val haptic = LocalHapticFeedback.current
+    val dragging = r.key == k
+    return this
+        .onGloballyPositioned { c -> r.rects[k] = Rect(c.positionInParent(), c.size.toSize()) }
+        .zIndex(if (dragging) 1f else 0f)
+        .graphicsLayer {
+            val o = r.offsetOf(k); translationX = o.x; translationY = o.y
+            if (dragging) { scaleX = 1.1f; scaleY = 1.1f; alpha = 0.92f }
+        }
+        .pointerInput(k) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { r.start(k); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onDrag = { ch, d -> ch.consume(); r.drag(d) },
+                onDragEnd = { r.end() }, onDragCancel = { r.end() })
+        }
+}
+
+/** moves item `from` to the place of `to` */
+fun <T> List<T>.moved(from: Int, to: Int): List<T> {
+    if (from !in indices || to !in indices || from == to) return this
+    val m = toMutableList(); val x = m.removeAt(from); m.add(to, x); return m
 }
 
 // ------------------------------------------------------------------ recording player

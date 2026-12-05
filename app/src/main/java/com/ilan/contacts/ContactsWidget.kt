@@ -231,7 +231,11 @@ class WidgetFolderActivity : ComponentActivity() {
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
         val conf = WidgetStore.get(this, id)
         if (conf == null) { finish(); return }
-        setContent { AppTheme { FolderView(conf, onEdit = {
+        setContent { AppTheme { FolderView(conf, onSaveOrder = { items ->
+            WidgetStore.put(this, id, conf.copy(items = items))
+            val app = applicationContext
+            Thread { ContactsWidget.render(app, AppWidgetManager.getInstance(app), id) }.start()
+        }, onEdit = {
             startActivity(Intent(this, WidgetConfigActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
             finish()
         }, onClose = { finish() }) } }
@@ -239,9 +243,14 @@ class WidgetFolderActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FolderView(conf: WConf, onEdit: () -> Unit, onClose: () -> Unit) {
+private fun FolderView(conf: WConf, onSaveOrder: (List<WItem>) -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
+    var order by remember { mutableStateOf(conf.items) }
+    val reorder = remember { Reorder(canMove = { true }, onMove = { from, to ->
+        val a = order.indexOfFirst { it.lookup == from }; val b = order.indexOfFirst { it.lookup == to }
+        order = order.moved(a, b)
+    }, onEnd = { onSaveOrder(order) }) }
     Box(Modifier.fillMaxSize().background(Color(0x66000000))
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         contentAlignment = Alignment.Center) {
@@ -253,8 +262,9 @@ private fun FolderView(conf: WConf, onEdit: () -> Unit, onClose: () -> Unit) {
                 Text(W_ACTIONS.firstOrNull { it.first == conf.action }?.second ?: "", fontSize = 12.sp, color = pal.sub)
             }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 460.dp).padding(top = 8.dp), contentPadding = PaddingValues(8.dp)) {
-                items(conf.items, key = { it.lookup }) { it ->
-                    Column(Modifier.clip(RoundedCornerShape(18.dp)).clickable {
+                items(order, key = { it.lookup }) { it ->
+                    Column((if (reorder.key == it.lookup) Modifier else Modifier.animateItem()).reorderItem(reorder, it.lookup)
+                        .clip(RoundedCornerShape(18.dp)).clickable {
                         runCatching { ctx.startActivity(widgetIntent(ctx, conf.action, it)) }
                         onClose()
                     }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -265,7 +275,10 @@ private fun FolderView(conf: WConf, onEdit: () -> Unit, onClose: () -> Unit) {
                     }
                 }
             }
-            TextButton(onClick = onEdit, modifier = Modifier.align(Alignment.End).padding(end = 8.dp)) { Text("עריכה") }
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("לחיצה ארוכה וגרירה — שינוי הסדר", fontSize = 11.sp, color = pal.sub, modifier = Modifier.weight(1f))
+                TextButton(onClick = onEdit) { Text("עריכה") }
+            }
         }
     }
 }

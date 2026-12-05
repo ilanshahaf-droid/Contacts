@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
     private fun askPermissions() {
         val p = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS, Manifest.permission.READ_CALL_LOG,
             Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALENDAR, RecRepo.perm(),
-            Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE) +
+            Manifest.permission.READ_SMS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.WRITE_CALL_LOG) +
             (if (android.os.Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList())
         val missing = p.filter { !has(this, it) }
         if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray())
@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
         askPermissions()
         registerObservers()
         Daily.schedule(this)
+        Thread { runCatching { Notifs.missed(applicationContext) } }.start()
         handleIntent(intent)
         setContent { AppTheme { Surface(Modifier.fillMaxSize(), color = LocalPal.current.bg) { Root() } } }
     }
@@ -125,6 +126,7 @@ class MainActivity : ComponentActivity() {
             "com.ilan.contacts.RETURN" -> { home(); Ui.tab = "recent"; Ui.recentFilter = "return" }
             "com.ilan.contacts.SEARCH" -> { home(); Ui.tab = "all"; Ui.focusSearch++ }
             "com.ilan.contacts.KEYPAD" -> { home(); Ui.tab = "keypad" }
+            "com.ilan.contacts.MISSED" -> { home(); Ui.tab = "recent"; Ui.recentFilter = "missed" }
             "com.ilan.contacts.VOICE" -> { home(); voiceOnResume = true }
             else -> return
         }

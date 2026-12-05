@@ -103,6 +103,7 @@ fun HomeScreen(
 ) {
     val pal = LocalPal.current
     val pending = Repo.pending()
+    val unseen = Repo.calls.count { it.type == android.provider.CallLog.Calls.MISSED_TYPE && it.date > Store.missedSeenAt() }
     val density = LocalDensity.current
     var pillH by remember { mutableStateOf(150.dp) }
     Box(Modifier.fillMaxSize().background(pal.bg)) {
@@ -117,7 +118,7 @@ fun HomeScreen(
             }
         }
         }
-        BottomPill(Ui.tab, pending.size, Modifier.align(Alignment.BottomCenter).onSizeChanged { pillH = with(density) { it.height.toDp() } }) { Ui.tab = it; Store.setLastTab(it) }
+        BottomPill(Ui.tab, if (Ui.tab == "recent") 0 else unseen, Modifier.align(Alignment.BottomCenter).onSizeChanged { pillH = with(density) { it.height.toDp() } }) { Ui.tab = it; Store.setLastTab(it) }
     }
 }
 
@@ -312,6 +313,9 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
     val pal = LocalPal.current
     var noteFor by remember { mutableStateOf<Call?>(null) }
     var openRec by remember { mutableStateOf<Long?>(null) }
+    // missed calls newer than this are marked "new" while you look at them; opening the tab marks them seen
+    val prevSeen = remember { Store.missedSeenAt() }
+    LaunchedEffect(Unit) { Notifs.missedSeen(ctx.applicationContext) }
     BigHeader("אחרונים", "${Repo.calls.count { isToday(it.date) }} שיחות היום") { menu() }
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val f = listOf("all" to "הכל", "missed" to "שלא נענו", "return" to (if (pending.isEmpty()) "להחזיר" else "להחזיר · ${pending.size}"),
@@ -353,6 +357,11 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
                                 if (Store.isSpam(c.norm)) { Spacer(Modifier.width(6.dp)); SpamBadge() }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (c.missed && c.type == android.provider.CallLog.Calls.MISSED_TYPE && c.date > prevSeen) {
+                                    Text("חדש", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.background(MissedRed, RoundedCornerShape(50)).padding(horizontal = 6.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                }
                                 CallTypeIcon(c, 14.dp); Spacer(Modifier.width(4.dp))
                                 Text(listOf(hm(c.date), Repo.labelFor(c), fmtDur(c.duration)).filter { it.isNotBlank() }.joinToString(" · "),
                                     fontSize = 13.sp, color = pal.sub, maxLines = 1)

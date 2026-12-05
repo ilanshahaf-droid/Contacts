@@ -132,6 +132,12 @@ class PhoneStateReceiver : BroadcastReceiver() {
                     mainHandler.post { if (info != null) CardOverlay.show(app, info); pr.finish() }
                 }.start()
             }
+            TelephonyManager.EXTRA_STATE_IDLE -> {
+                CardOverlay.hide(app)
+                // the call ended: a moment later the call log has it -> update our missed-calls notification + icon badge
+                val pr = goAsync()
+                Thread { try { Thread.sleep(2500); Notifs.missed(app) } catch (_: Throwable) { } finally { pr.finish() } }.start()
+            }
             else -> CardOverlay.hide(app)
         }
     }
@@ -200,12 +206,15 @@ object Notifs {
     private const val CH_CALLER = "caller"
     private const val CH_DAILY = "daily"
     private const val CH_BLOCKED = "blocked"
+    private const val CH_MISSED = "missed"
+    const val MISSED_ID = 7300
 
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_CALLER, "כרטיס שיחה נכנסת", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_DAILY, "ימי הולדת ושיחות שמחכות", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_BLOCKED, "שיחות ספאם שנחסמו", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_MISSED, "שיחות שלא נענו", NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(true) })
     }
 
     private fun can(ctx: Context) = Build.VERSION.SDK_INT < 33 || has(ctx, Manifest.permission.POST_NOTIFICATIONS)
@@ -226,6 +235,56 @@ object Notifs {
         post(ctx, CardOverlay.NOTIF_ID, NotificationCompat.Builder(ctx, CH_CALLER).setSmallIcon(R.drawable.ic_person)
             .setContentTitle(info.title).setContentText(text.substringBefore('\n')).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_STATUS).setTimeoutAfter(90_000).setAutoCancel(true).build())
+    }
+
+    /** our own "missed call" notification: opens this app, and its count is the badge on the app icon */
+    fun missed(ctx: Context) {
+        Store.init(ctx)
+        channels(ctx)
+        val since = maxOf(Store.missedSeenAt(), System.currentTimeMillis() - 7L * 24 * 3600_000)
+        val list = CallsRepo.load(ctx).filter { it.type == android.provider.CallLog.Calls.MISSED_TYPE && it.date > since }
+        if (list.isEmpty()) {
+            runCatching { NotificationManagerCompat.from(ctx).cancel(MISSED_ID) }
+            ctx.getSharedPreferences("store", Context.MODE_PRIVATE).edit().putInt("missedNotified", 0).apply(); return
+        }
+        val nameOf = HashMap<String, String>()
+        fun name(c: Call) = nameOf.getOrPut(c.norm) { Caller.nameOf(ctx, c.number) ?: c.cachedName?.takeIf { it.isNotBlank() } ?: fmtNum(c.number).ifBlank { "מספר חסוי" } }
+        val last = list.first()
+        // sound / pop-up only when a new missed call was added, not when the same list is refreshed
+        val sp = ctx.getSharedPreferences("store", Context.MODE_PRIVATE)
+        val prev = if (has(ctx, Manifest.permission.POST_NOTIFICATIONS) || Build.VERSION.SDK_INT < 33) sp.getInt("missedNotified", 0) else 0
+        sp.edit().putInt("missedNotified", list.size).apply()
+        val title = if (list.size == 1) "שיחה שלא נענתה מ${name(last)}" else "${list.size} שיחות שלא נענו"
+        val lines = list.take(8).map { "${hm(it.date)}  ${name(it)}" }
+        val b = NotificationCompat.Builder(ctx, CH_MISSED).setSmallIcon(R.drawable.ic_missed).setColor(0xFFE5483E.toInt())
+            .setContentTitle(title).setContentText(if (list.size == 1) hm(last.date) else list.map { name(it) }.distinct().joinToString(", "))
+            .setStyle(NotificationCompat.InboxStyle().also { st -> lines.forEach { st.addLine(it) } })
+            .setNumber(list.size).setWhen(last.date).setShowWhen(true).setOnlyAlertOnce(list.size <= prev)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL).setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
+            .setContentIntent(open(ctx, 400, "com.ilan.contacts.MISSED")).setAutoCancel(true)
+        if (last.number.isNotBlank()) {
+            val callI = Intent(if (has(ctx, Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(last.number)))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            b.addAction(0, "חזור", PendingIntent.getActivity(ctx, 401, callI, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            val smsI = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(last.number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .also { x -> if (ctx.packageManager.getLaunchIntentForPackage(Act.MESSAGES) != null) x.setPackage(Act.MESSAGES) }
+            b.addAction(0, "הודעה", PendingIntent.getActivity(ctx, 402, smsI, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
+        post(ctx, MISSED_ID, b.build())
+    }
+
+    /** the user looked at the calls in the app: clear our notification + badge and mark them read in the phone's call log */
+    fun missedSeen(ctx: Context) {
+        Store.setMissedSeen()
+        runCatching { NotificationManagerCompat.from(ctx).cancel(MISSED_ID) }
+        if (has(ctx, Manifest.permission.WRITE_CALL_LOG)) Thread {
+            runCatching {
+                ctx.contentResolver.update(android.provider.CallLog.Calls.CONTENT_URI,
+                    android.content.ContentValues().apply { put(android.provider.CallLog.Calls.NEW, 0); put(android.provider.CallLog.Calls.IS_READ, 1) },
+                    "${android.provider.CallLog.Calls.TYPE}=? AND (${android.provider.CallLog.Calls.NEW}=1 OR ${android.provider.CallLog.Calls.IS_READ}=0)",
+                    arrayOf(android.provider.CallLog.Calls.MISSED_TYPE.toString()))
+            }
+        }.start()
     }
 
     fun blocked(ctx: Context, number: String) {

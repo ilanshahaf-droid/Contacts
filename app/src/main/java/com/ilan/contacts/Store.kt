@@ -33,6 +33,7 @@ object Store {
     private val callNotes = HashMap<String, String>()                // call key -> note
     private val handled = HashMap<String, Long>()                    // number -> handled at
     private val spam = HashMap<String, Long>()                       // number -> marked at
+    private var missedSeen = 0L                                      // missed calls before this were already seen in the app
     private var tagList = mutableListOf<String>()
     private var st = Settings()
 
@@ -43,6 +44,7 @@ object Store {
         prefs = ctx.applicationContext.getSharedPreferences("store", Context.MODE_PRIVATE)
         val raw = prefs.getString("data", null)
         if (raw == null) tagList = DEFAULT_TAGS.toMutableList() else runCatching { fromJson(JSONObject(raw)) }
+        if (missedSeen == 0L) { missedSeen = System.currentTimeMillis(); prefs.edit().putString("data", toJson().toString()).apply() }
     }
 
     private fun save() { prefs.edit().putString("data", toJson().toString()).apply(); version++ }
@@ -54,6 +56,8 @@ object Store {
     fun note(lookup: String): String { version; return notes[lookup] ?: "" }
     fun callNote(c: Call): String { version; return callNotes[c.key] ?: "" }
     fun handledAt(norm: String): Long { version; return handled[norm] ?: 0L }
+    fun missedSeenAt(): Long = missedSeen
+    fun setMissedSeen() { missedSeen = System.currentTimeMillis(); save() }
     fun isSpam(norm: String): Boolean { version; return norm.isNotEmpty() && spam.containsKey(norm) }
     fun spamList(): List<String> { version; return spam.entries.sortedByDescending { it.value }.map { it.key } }
     /** newest note written on any call with this number: (call time, note) */
@@ -136,6 +140,7 @@ object Store {
         o.put("callNotes", JSONObject().also { j -> callNotes.forEach { (k, v) -> j.put(k, v) } })
         o.put("handled", JSONObject().also { j -> handled.forEach { (k, v) -> j.put(k, v) } })
         o.put("spam", JSONObject().also { j -> spam.forEach { (k, v) -> j.put(k, v) } })
+        o.put("missedSeen", missedSeen)
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
             .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones)
             .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour).put("sections", st.sections))
@@ -149,6 +154,7 @@ object Store {
         o.optJSONObject("notes")?.let { j -> j.keys().forEach { k -> notes[k] = j.getString(k) } }
         o.optJSONObject("callNotes")?.let { j -> j.keys().forEach { k -> callNotes[k] = j.getString(k) } }
         o.optJSONObject("handled")?.let { j -> j.keys().forEach { k -> handled[k] = j.getLong(k) } }
+        missedSeen = o.optLong("missedSeen", missedSeen)
         spam.clear(); o.optJSONObject("spam")?.let { j -> j.keys().forEach { k -> spam[k] = j.getLong(k) } }
         val d = Settings()
         o.optJSONObject("settings")?.let { s ->

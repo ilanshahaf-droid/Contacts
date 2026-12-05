@@ -211,6 +211,22 @@ object CallsRepo {
 }
 
 object CalRepo {
+    /** events from now until `days` ahead */
+    fun upcoming(ctx: Context, days: Int): List<CalEvent> {
+        if (!has(ctx, Manifest.permission.READ_CALENDAR)) return emptyList()
+        val start = System.currentTimeMillis() - 3600_000
+        val end = start + days * 24L * 3600_000
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, start); ContentUris.appendId(it, end) }.build()
+        val out = ArrayList<CalEvent>()
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY),
+                null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+                while (c.moveToNext()) out += CalEvent(c.getString(0) ?: "", c.getLong(1), c.getInt(2) == 1)
+            }
+        }
+        return out
+    }
+
     fun today(ctx: Context): List<CalEvent> {
         if (!has(ctx, Manifest.permission.READ_CALENDAR)) return emptyList()
         val start = Calendar.getInstance().apply {
@@ -413,6 +429,8 @@ object Repo {
         }
         return moves
     }
+
+    fun firstIsUnique(c: Contact): Boolean = firstCounts[c.name.trim().substringBefore(' ')] == 1
 
     fun contactFor(norm: String): Contact? = if (norm.isEmpty()) null else byNorm[norm]
 

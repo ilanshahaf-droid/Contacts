@@ -78,6 +78,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     var addTag by remember { mutableStateOf(false) }
     var delTag by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
+    var editTpl by remember { mutableStateOf<String?>(null) }
+    var tplText by remember { mutableStateOf("") }
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -161,6 +163,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אפשר הצגה מעל מסך השיחה (בלי זה תופיע התראה)") }
             }
             item {
+                DayHeader("ברכב")
+                SwitchRow("הקראת שם המתקשר ברכב", "כשהטלפון מחובר לבלוטות' של הרכב", s.announceInCar) { Store.setSettings(s.copy(announceInCar = it)) }
+                var car by remember { mutableStateOf(s.carName) }
+                androidx.compose.material3.OutlinedTextField(car, { car = it; Store.setSettings(Store.settings.copy(carName = it)) },
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp), singleLine = true, label = { Text("שם הבלוטות' של הרכב") },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            }
+            item {
+                DayHeader("הודעות מוכנות")
+                Text("מופיעות בכפתור \"הודעה\" בדף איש קשר ובהתראה על שיחה שלא נענתה", fontSize = 13.sp, color = LocalPal.current.sub,
+                    modifier = Modifier.padding(horizontal = 20.dp))
+            }
+            items(Store.templates(), key = { "tpl$it" }) { t ->
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { editTpl = t; tplText = t }) { Icon(Icons.Filled.Edit, "עריכה") }
+                    IconButton(onClick = { Store.setTemplates(Store.templates() - t) }) { Icon(Icons.Filled.Delete, "מחיקה") }
+                }
+            }
+            item { TextButton(onClick = { editTpl = ""; tplText = "" }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("+ הודעה מוכנה") } }
+            item {
                 DayHeader("ספאם")
                 SwitchRow("חסימת מספרים שסומנו כספאם", if (screening) "חסימה פעילה" else "צריך לאשר לאפליקציה לסנן שיחות", s.blockSpam) {
                     Store.setSettings(s.copy(blockSpam = it))
@@ -229,6 +252,16 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    editTpl?.let { old ->
+        AlertDialog(onDismissRequest = { editTpl = null }, title = { Text(if (old.isEmpty()) "הודעה מוכנה חדשה" else "עריכת הודעה") },
+            text = { OutlinedTextField(tplText, { tplText = it }, Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = {
+                val l = Store.templates().toMutableList()
+                if (old.isEmpty()) { if (tplText.isNotBlank()) l += tplText.trim() } else { val i = l.indexOf(old); if (i >= 0) l[i] = tplText.trim() }
+                Store.setTemplates(l); editTpl = null
+            }) { Text("שמור") } },
+            dismissButton = { TextButton(onClick = { editTpl = null }) { Text("ביטול") } })
+    }
     rename?.let { old ->
         var v by remember(old) { mutableStateOf(old) }
         AlertDialog(onDismissRequest = { rename = null }, title = { Text("שינוי שם תגית") },

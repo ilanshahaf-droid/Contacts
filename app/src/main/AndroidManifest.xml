@@ -20,6 +20,7 @@
     <queries>
         <package android:name="com.ilan.messages" />
         <package android:name="com.ilan.reminders" />
+        <package android:name="com.ilan.carlauncher" />
         <package android:name="com.whatsapp" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
@@ -50,6 +51,13 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- shares tags / notes / spam / favourites / calls to return with Ilan's other apps -->
+        <provider android:name=".InfoProvider" android:authorities="com.ilan.contacts.info" android:exported="true" />
+
+        <!-- ready messages (from the missed-call notification) -->
+        <activity android:name=".TemplatePickActivity" android:exported="false" android:theme="@style/Theme.Folder"
+            android:taskAffinity="com.ilan.contacts.tpl" android:excludeFromRecents="true" />
 
         <!-- incoming call: info card -->
         <receiver android:name=".PhoneStateReceiver" android:exported="true">

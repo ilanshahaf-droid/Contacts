@@ -20,7 +20,9 @@ data class Settings(
     val bdayNotif: Boolean = true,      // birthday notification in the morning
     val summaryNotif: Boolean = true,   // evening "calls waiting for you"
     val summaryHour: Int = 20,
-    val sections: String = "phones,emails,sms,tags,note,history"   // order of the contact page
+    val sections: String = "phones,emails,meetings,tasks,sms,tags,note,history",   // order of the contact page
+    val announceInCar: Boolean = true,  // say who is calling when connected to the car
+    val carName: String = "HyundaiBT"
 )
 
 /** Everything that is ours (not in the phone's contacts): tags, notes, call notes, handled missed calls, settings */
@@ -34,7 +36,10 @@ object Store {
     private val handled = HashMap<String, Long>()                    // number -> handled at
     private val spam = HashMap<String, Long>()                       // number -> marked at
     private var missedSeen = 0L
-    private var favOrder = listOf<String>()                          // lookups of favourites, in the order you arranged them                                      // missed calls before this were already seen in the app
+    private var favOrder = listOf<String>()
+    private var templates = mutableListOf<String>()
+    val DEFAULT_TEMPLATES = listOf("אני בפגישה, אחזור אליך בהקדם", "אחזור אליך בעוד כמה דקות", "אני נוהג, אחזור אליך כשאגיע",
+        "מאחר בכ-10 דקות", "אפשר לדבר מאוחר יותר?")                          // lookups of favourites, in the order you arranged them                                      // missed calls before this were already seen in the app
     private var tagList = mutableListOf<String>()
     private var st = Settings()
 
@@ -43,8 +48,9 @@ object Store {
     fun init(ctx: Context) {
         if (::prefs.isInitialized) return
         prefs = ctx.applicationContext.getSharedPreferences("store", Context.MODE_PRIVATE)
+        appCtx = ctx.applicationContext
         val raw = prefs.getString("data", null)
-        if (raw == null) tagList = DEFAULT_TAGS.toMutableList() else runCatching { fromJson(JSONObject(raw)) }
+        if (raw == null) { tagList = DEFAULT_TAGS.toMutableList(); templates = DEFAULT_TEMPLATES.toMutableList() } else runCatching { fromJson(JSONObject(raw)) }
         if (missedSeen == 0L) { missedSeen = System.currentTimeMillis(); prefs.edit().putString("data", toJson().toString()).apply() }
     }
 
@@ -57,6 +63,8 @@ object Store {
     fun note(lookup: String): String { version; return notes[lookup] ?: "" }
     fun callNote(c: Call): String { version; return callNotes[c.key] ?: "" }
     fun handledAt(norm: String): Long { version; return handled[norm] ?: 0L }
+    fun templates(): List<String> { version; return templates.toList() }
+    fun setTemplates(l: List<String>) { templates = l.filter { it.isNotBlank() }.distinct().toMutableList(); save() }
     fun favOrder(): List<String> { version; return favOrder }
     fun setFavOrder(l: List<String>) { favOrder = l; save() }
     fun missedSeenAt(): Long = missedSeen
@@ -76,7 +84,8 @@ object Store {
     // ---- writes
     fun setSettings(s: Settings) { st = s; save() }
 
-    val SECTION_NAMES = linkedMapOf("phones" to "מספרי טלפון", "emails" to "מייל", "sms" to "הודעה אחרונה",
+    val SECTION_NAMES = linkedMapOf("phones" to "מספרי טלפון", "emails" to "מייל", "meetings" to "פגישות קרובות",
+        "tasks" to "משימות ב\"סדר יום\"", "sms" to "הודעה אחרונה",
         "tags" to "תגיות", "note" to "מי זה / הערה אישית", "history" to "היסטוריית שיחות")
     /** the contact-page sections in the chosen order (new sections are added at the end) */
     fun sectionOrder(): List<String> {
@@ -108,7 +117,8 @@ object Store {
         norms.filter { it.isNotEmpty() }.forEach { if (on) spam[it] = System.currentTimeMillis() else spam.remove(it) }; save()
     }
     fun setCallNoteKey(key: String, text: String) { if (text.isBlank()) callNotes.remove(key) else callNotes[key] = text; save() }
-    fun markHandled(norm: String) { handled[norm] = System.currentTimeMillis(); save() }
+    fun markHandled(norm: String) { handled[norm] = System.currentTimeMillis(); save(); appCtx?.let { Bridge.callsChanged(it) } }
+    private var appCtx: Context? = null
 
     fun addTag(t: String) { val n = t.trim(); if (n.isNotEmpty() && n !in tagList) { tagList += n; save() } }
     fun renameTag(old: String, new: String) {
@@ -146,9 +156,11 @@ object Store {
         o.put("spam", JSONObject().also { j -> spam.forEach { (k, v) -> j.put(k, v) } })
         o.put("missedSeen", missedSeen)
         o.put("favOrder", JSONArray(favOrder))
+        o.put("templates", JSONArray(templates))
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
             .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones)
-            .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour).put("sections", st.sections))
+            .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour).put("sections", st.sections)
+            .put("announceInCar", st.announceInCar).put("carName", st.carName))
         return o
     }
 
@@ -160,6 +172,7 @@ object Store {
         o.optJSONObject("callNotes")?.let { j -> j.keys().forEach { k -> callNotes[k] = j.getString(k) } }
         o.optJSONObject("handled")?.let { j -> j.keys().forEach { k -> handled[k] = j.getLong(k) } }
         missedSeen = o.optLong("missedSeen", missedSeen)
+        templates = o.optJSONArray("templates")?.let { a -> (0 until a.length()).map { a.getString(it) }.toMutableList() } ?: DEFAULT_TEMPLATES.toMutableList()
         favOrder = o.optJSONArray("favOrder")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
         spam.clear(); o.optJSONObject("spam")?.let { j -> j.keys().forEach { k -> spam[k] = j.getLong(k) } }
         val d = Settings()
@@ -167,7 +180,8 @@ object Store {
             st = Settings(s.optInt("themeMode", d.themeMode), s.optLong("accent", d.accent), s.optInt("returnDays", d.returnDays),
                 s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall),
                 s.optBoolean("callCard", d.callCard), s.optBoolean("blockSpam", d.blockSpam), s.optBoolean("bdayNotif", d.bdayNotif),
-                s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour), s.optString("sections", d.sections))
+                s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour), s.optString("sections", d.sections),
+                s.optBoolean("announceInCar", d.announceInCar), s.optString("carName", d.carName))
         }
     }
 

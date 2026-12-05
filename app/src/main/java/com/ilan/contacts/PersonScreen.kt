@@ -94,6 +94,17 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
     var pickTags by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
+    var tplMenu by remember { mutableStateOf(false) }
+    val meetings by produceState(emptyList<CalEvent>(), c?.lookup) {
+        value = if (c == null) emptyList() else withContext(Dispatchers.IO) {
+            val uq = Repo.firstIsUnique(c); CalRepo.upcoming(ctx, 14).filter { mentions(c, it.title, uq) }.take(5)
+        }
+    }
+    val tasks by produceState(emptyList<Bridge.RTask>(), c?.lookup, Store.version) {
+        value = if (c == null) emptyList() else withContext(Dispatchers.IO) {
+            val uq = Repo.firstIsUnique(c); Bridge.tasks(ctx).filter { mentions(c, it.title, uq) }.take(6)
+        }
+    }
     val norms = c?.norms?.toList() ?: listOf(norm(number)).filter { it.isNotEmpty() }
     val spam = norms.any { Store.isSpam(it) }
     val numbers = c?.phones?.map { it.number } ?: listOf(number)
@@ -154,7 +165,13 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
                         val w = Modifier.weight(1f)
                         RoundAction({ Icon(Icons.Filled.Call, null, tint = InGreen) }, "התקשר", InGreen, w) { Act.call(ctx, main) }
-                        RoundAction({ Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue) }, "הודעה", OutBlue, w) { Act.sms(ctx, main) }
+                        Box(w) {
+                            RoundAction({ Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue) }, "הודעה", OutBlue, Modifier.fillMaxWidth()) { tplMenu = true }
+                            DropdownMenu(tplMenu, { tplMenu = false }) {
+                                Store.templates().forEach { t -> DropdownMenuItem(text = { Text(t) }, onClick = { tplMenu = false; Act.sms(ctx, main, t) }) }
+                                DropdownMenuItem(text = { Text("✏️ הודעה חדשה", color = pal.sub) }, onClick = { tplMenu = false; Act.sms(ctx, main) })
+                            }
+                        }
                         RoundAction({ Icon(painterResource(R.drawable.ic_wa), null, tint = Color(0xFF25D366)) }, "וואטסאפ", Color(0xFF25D366), w) { Act.whatsapp(ctx, main) }
                         RoundAction({ Icon(Icons.Filled.Email, null, tint = MailRed.copy(alpha = if (mail != null) 1f else 0.4f)) }, "מייל", MailRed, w) {
                             if (mail != null) Act.email(ctx, mail)
@@ -206,6 +223,51 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
+                },
+                "meetings" to {
+                    if (c != null && meetings.isNotEmpty()) {
+                        item { DayHeader("פגישות קרובות") }
+                        itemsIndexed(meetings, key = { _, e -> "m${e.begin}${e.title}" }) { i, e ->
+                            Column(Modifier.groupItem(i == 0, i == meetings.size - 1)) {
+                                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(e.title, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(dayLabel(e.begin) + if (e.allDay) "" else " · ${hm(e.begin)}", fontSize = 13.sp, color = Color(0xFFB87306))
+                                    }
+                                    if (main.isNotBlank()) TextButton(onClick = { Act.sms(ctx, main, meetingReminderText(c.name, e)) }) { Text("שלח תזכורת") }
+                                }
+                                if (i != meetings.size - 1) RowDivider(18.dp)
+                            }
+                        }
+                    }
+                },
+                "tasks" to {
+                    if (c != null) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { DayHeader("משימות ב\"סדר יום\"") }
+                                TextButton(onClick = { Act.remind(ctx, c.name, main) }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) { Text("+ משימה") }
+                            }
+                        }
+                        if (tasks.isEmpty()) item {
+                            Text("אין משימות פתוחות שמזכירות את ${c.name}", fontSize = 13.sp, color = pal.sub, modifier = Modifier.padding(start = 26.dp, bottom = 4.dp))
+                        }
+                        itemsIndexed(tasks, key = { _, t -> "t${t.id}" }) { i, t ->
+                            Column(Modifier.groupItem(i == 0, i == tasks.size - 1)) {
+                                Row(Modifier.fillMaxWidth().clickable { Bridge.openTask(ctx, t.id) }.padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(painterResource(R.drawable.ic_alarm), null, tint = Amber, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(t.title.substringBefore('\n'), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (t.at > 0) Text(fmtTime(t.at).let { if (t.at > System.currentTimeMillis()) dayLabel(t.at) + " · " + hm(t.at) else it },
+                                            fontSize = 12.sp, color = if (t.at < System.currentTimeMillis()) MissedRed else pal.sub)
+                                    }
+                                }
+                                if (i != tasks.size - 1) RowDivider(46.dp)
+                            }
+                        }
+                    }
                 },
                 "sms" to {
             // last SMS (from "ההודעות שלי" / any SMS app)

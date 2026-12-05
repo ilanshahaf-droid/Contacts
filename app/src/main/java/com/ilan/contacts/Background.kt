@@ -125,18 +125,20 @@ class PhoneStateReceiver : BroadcastReceiver() {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 @Suppress("DEPRECATION") val num = i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER) ?: return
                 Store.init(app)
-                if (!Store.settings.callCard) return
                 val pr = goAsync()
                 Thread {
-                    val info = runCatching { Caller.build(app, num) }.getOrNull()
-                    mainHandler.post { if (info != null) CardOverlay.show(app, info); pr.finish() }
+                    val info = if (Store.settings.callCard) runCatching { Caller.build(app, num) }.getOrNull() else null
+                    mainHandler.post {
+                        if (info != null) CardOverlay.show(app, info)
+                        Announcer.announce(app, num) { pr.finish() }     // in the car: say who is calling
+                    }
                 }.start()
             }
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 CardOverlay.hide(app)
                 // the call ended: a moment later the call log has it -> update our missed-calls notification + icon badge
                 val pr = goAsync()
-                Thread { try { Thread.sleep(2500); Notifs.missed(app) } catch (_: Throwable) { } finally { pr.finish() } }.start()
+                Thread { try { Thread.sleep(2500); Notifs.missed(app); Bridge.callsChanged(app) } catch (_: Throwable) { } finally { pr.finish() } }.start()
             }
             else -> CardOverlay.hide(app)
         }
@@ -266,9 +268,9 @@ object Notifs {
             val callI = Intent(if (has(ctx, Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(last.number)))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             b.addAction(0, "חזור", PendingIntent.getActivity(ctx, 401, callI, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            val smsI = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(last.number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .also { x -> if (ctx.packageManager.getLaunchIntentForPackage(Act.MESSAGES) != null) x.setPackage(Act.MESSAGES) }
-            b.addAction(0, "הודעה", PendingIntent.getActivity(ctx, 402, smsI, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            val smsI = Intent(ctx, TemplatePickActivity::class.java).putExtra("number", last.number)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            b.addAction(0, "הודעה מהירה", PendingIntent.getActivity(ctx, 402, smsI, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
         post(ctx, MISSED_ID, b.build())
     }

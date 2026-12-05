@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
+        if (!Repo.loaded) Repo.loadSnapshot(this)
         Ui.tab = Store.settings.lastTab
         enableEdgeToEdge()
         askPermissions()

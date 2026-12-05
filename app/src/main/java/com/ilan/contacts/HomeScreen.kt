@@ -431,6 +431,7 @@ fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: 
     val frequent = Repo.calls.filter { it.date >= since && it.norm.isNotEmpty() && it.norm !in favNorms }
         .groupingBy { it.norm }.eachCount().entries.sortedByDescending { it.value }.take(6).map { it.key }
     BigHeader("מועדפים", if (favs.isEmpty()) "" else "${favs.size} אנשי קשר") { menu() }
+    if (!Repo.loaded) return
     LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = LocalBottomSpace.current)) {
         if (favs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("עוד אין מועדפים — פתח איש קשר ולחץ על הכוכב ⭐", Modifier.padding(24.dp), textAlign = TextAlign.Center, color = pal.sub)

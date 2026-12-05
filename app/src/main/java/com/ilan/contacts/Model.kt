@@ -198,6 +198,44 @@ object CalRepo {
     }
 }
 
+/** the last loaded contacts + recent calls, kept in the app's cache folder so the next launch shows them instantly */
+object Snapshot {
+    private fun file(ctx: Context) = java.io.File(ctx.cacheDir, "snapshot.json")
+
+    fun write(ctx: Context, contacts: List<Contact>, calls: List<Call>) = runCatching {
+        val o = org.json.JSONObject()
+        o.put("c", org.json.JSONArray().also { a -> contacts.forEach { c ->
+            a.put(org.json.JSONArray().put(c.id).put(c.lookup).put(c.name).put(c.photo ?: "").put(if (c.starred) 1 else 0).put(c.nickname)
+                .put(org.json.JSONArray().also { p -> c.phones.forEach { p.put(it.number).put(it.label) } })
+                .put(org.json.JSONArray().also { m -> c.emails.forEach { m.put(it.address).put(it.label) } }))
+        } })
+        o.put("k", org.json.JSONArray().also { a -> calls.take(400).forEach { k ->
+            a.put(org.json.JSONArray().put(k.id).put(k.number).put(k.cachedName ?: "").put(k.type).put(k.date).put(k.duration))
+        } })
+        val f = file(ctx); val tmp = java.io.File(f.path + ".tmp")
+        tmp.writeText(o.toString()); tmp.renameTo(f)
+    }
+
+    fun read(ctx: Context): Pair<List<Contact>, List<Call>>? = runCatching {
+        val f = file(ctx); if (!f.exists()) return null
+        val o = org.json.JSONObject(f.readText())
+        val ca = o.getJSONArray("c")
+        val contacts = (0 until ca.length()).map { i ->
+            val x = ca.getJSONArray(i)
+            val p = x.getJSONArray(6); val m = x.getJSONArray(7)
+            Contact(x.getLong(0), x.getString(1), x.getString(2), x.getString(3).ifEmpty { null }, x.getInt(4) == 1,
+                (0 until p.length() / 2).map { j -> val n = p.getString(j * 2); Phone(n, norm(n), p.getString(j * 2 + 1)) }, x.getString(5),
+                (0 until m.length() / 2).map { j -> Email(m.getString(j * 2), m.getString(j * 2 + 1)) })
+        }
+        val ka = o.getJSONArray("k")
+        val calls = (0 until ka.length()).map { i ->
+            val x = ka.getJSONArray(i); val n = x.getString(1)
+            Call(x.getLong(0), n, norm(n), x.getString(2).ifEmpty { null }, x.getInt(3), x.getLong(4), x.getLong(5))
+        }
+        contacts to calls
+    }.getOrNull()
+}
+
 object RecRepo {
     fun perm() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
@@ -239,13 +277,20 @@ object RecRepo {
     fun match(calls: List<Call>, recs: List<Rec>): Map<Long, Rec> {
         if (recs.isEmpty()) return emptyMap()
         val sorted = recs.sortedBy { it.start }
+        val starts = LongArray(sorted.size) { sorted[it].start }
         val out = HashMap<Long, Rec>()
         val used = HashSet<Uri>()
         for (call in calls) {
             if (call.missed || call.duration <= 0) continue
             val from = call.date - 90_000; val to = call.date + call.duration * 1000 + 90_000
-            val r = sorted.filter { it.start in from..to && it.uri !in used }.minByOrNull { kotlin.math.abs(it.start - call.date) } ?: continue
-            out[call.id] = r; used += r.uri
+            var i = java.util.Arrays.binarySearch(starts, from).let { if (it < 0) -it - 1 else it }
+            var best: Rec? = null
+            while (i < sorted.size && starts[i] <= to) {
+                val r = sorted[i]
+                if (r.uri !in used && (best == null || kotlin.math.abs(r.start - call.date) < kotlin.math.abs(best.start - call.date))) best = r
+                i++
+            }
+            if (best != null) { out[call.id] = best; used += best.uri }
         }
         return out
     }
@@ -265,31 +310,60 @@ object Repo {
 
     @Volatile private var running = false
     @Volatile private var again = false
+    @Volatile private var fresh = false        // real data arrived (the saved snapshot must not overwrite it)
+
+    /** show the last snapshot right away (a few hundred ms), while the real load runs */
+    fun loadSnapshot(ctx: Context) {
+        val app = ctx.applicationContext
+        Thread {
+            val snap = Snapshot.read(app) ?: return@Thread
+            val bn = HashMap<String, Contact>()
+            snap.first.forEach { ct -> ct.norms.forEach { n -> bn.putIfAbsent(n, ct) } }
+            val bl = snap.first.associateBy { it.lookup }
+            mainHandler.post {
+                if (fresh) return@post
+                contacts = snap.first; byNorm = bn; byLookup = bl
+                if (calls.isEmpty()) calls = snap.second
+                loaded = true
+            }
+        }.start()
+    }
 
     fun refresh(ctx: Context) {
         val app = ctx.applicationContext
         if (running) { again = true; return }
         running = true
         Thread {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
             try {
                 do {
                     again = false
+                    // call log, calendar and recordings load in parallel with the contacts
+                    val fCalls = pool.submit<List<Call>> { CallsRepo.load(app) }
+                    val fEvents = pool.submit<List<CalEvent>> { CalRepo.today(app) }
+                    val fRecs = pool.submit<List<Rec>> { RecRepo.load(app) }
                     val c = ContactsRepo.load(app)
-                    val k = CallsRepo.load(app)
-                    val e = CalRepo.today(app)
-                    val r = RecRepo.load(app)
-                    val rm = RecRepo.match(k, r)
                     val bn = HashMap<String, Contact>()
                     c.forEach { ct -> ct.norms.forEach { n -> bn.putIfAbsent(n, ct) } }
+                    val bl = c.associateBy { it.lookup }
                     val fc = c.filter { !it.noName }.groupingBy { it.name.trim().substringBefore(' ') }.eachCount()
+                    mainHandler.post {      // contacts on screen as soon as they are read
+                        fresh = true
+                        contacts = c; byNorm = bn; byLookup = bl; firstCounts = fc; loaded = true
+                    }
+                    val k = fCalls.get()
+                    mainHandler.post { calls = k }
+                    val e = fEvents.get()
+                    val r = fRecs.get()
+                    val rm = RecRepo.match(k, r)
                     val moves = staleKeyMoves(app, c)
                     mainHandler.post {
-                        contacts = c; calls = k; events = e; recs = r; recOf = rm; byNorm = bn; byLookup = c.associateBy { it.lookup }
-                        firstCounts = fc; loaded = true
+                        events = e; recs = r; recOf = rm
                         if (moves.isNotEmpty()) Store.moveKeys(moves)
                     }
+                    Snapshot.write(app, c, k)
                 } while (again)
-            } finally { running = false }
+            } finally { running = false; pool.shutdown() }
         }.start()
     }
 

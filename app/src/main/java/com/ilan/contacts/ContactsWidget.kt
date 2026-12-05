@@ -299,8 +299,14 @@ private fun ConfigView(old: WConf?, onSave: (WConf) -> Unit) {
     var action by remember { mutableStateOf(old?.action ?: "open") }
     var title by remember { mutableStateOf(old?.title ?: "אנשי קשר") }
     var q by remember { mutableStateOf("") }
-    val list = Repo.contacts.filter { !it.noName && (q.isBlank() || it.name.contains(q.trim(), true)) }
-        .sortedBy { c -> if (selected.any { it.lookup == c.lookup }) 0 else 1 }
+    var source by remember { mutableStateOf("all") }   // all | fav | tag:<name>
+    val list = Repo.contacts.filter { c ->
+        !c.noName && (q.isBlank() || c.name.contains(q.trim(), true)) && when {
+            source == "fav" -> c.starred
+            source.startsWith("tag:") -> source.removePrefix("tag:") in Store.tagsOf(c.lookup)
+            else -> true
+        }
+    }.sortedBy { c -> if (source == "all" && selected.any { it.lookup == c.lookup }) 0 else 1 }
     Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding().navigationBarsPadding()) {
         Text("ווידג'ט אנשי קשר", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 22.dp, top = 18.dp))
         Text(if (selected.size > 1) "${selected.size} אנשי קשר — כפתור אחד שנפתח לתיקייה" else "בחר איש קשר אחד או כמה",
@@ -315,12 +321,27 @@ private fun ConfigView(old: WConf?, onSave: (WConf) -> Unit) {
                 colors = TextFieldDefaults.colors(focusedContainerColor = pal.card, unfocusedContainerColor = pal.card,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         }
-        DayHeader("אנשי קשר")
+        DayHeader("בחירה מתוך")
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { TagChip("כל אנשי הקשר", source == "all") { source = "all" } }
+            item { TagChip("⭐ מועדפים", source == "fav") { source = "fav" } }
+            items(Store.tags) { t -> TagChip("🏷️ $t", source == "tag:$t") { source = "tag:$t" } }
+        }
+        Spacer(Modifier.height(8.dp))
         TextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, shape = RoundedCornerShape(28.dp),
             placeholder = { Text("חיפוש") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
             colors = TextFieldDefaults.colors(focusedContainerColor = pal.card, unfocusedContainerColor = pal.card,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-        Spacer(Modifier.height(8.dp))
+        if (source != "all" && list.isNotEmpty()) {
+            val allOn = list.all { c -> selected.any { it.lookup == c.lookup } }
+            TextButton(onClick = {
+                if (allOn) selected.removeAll { s -> list.any { it.lookup == s.lookup } }
+                else list.filter { c -> selected.none { it.lookup == c.lookup } }
+                    .forEach { c -> selected += WItem(c.lookup, c.name, c.phones.firstOrNull()?.number ?: "", c.photo) }
+            }, modifier = Modifier.padding(horizontal = 12.dp)) { Text(if (allOn) "בטל את כולם (${list.size})" else "בחר את כולם (${list.size})") }
+        } else Spacer(Modifier.height(8.dp))
+        if (list.isEmpty()) Text(if (source == "fav") "אין מועדפים" else "אין אנשי קשר בבחירה הזו", color = pal.sub,
+            modifier = Modifier.padding(24.dp))
         LazyColumn(Modifier.weight(1f)) {
             itemsIndexed(list, key = { _, c -> c.id }) { i, c ->
                 val on = selected.any { it.lookup == c.lookup }

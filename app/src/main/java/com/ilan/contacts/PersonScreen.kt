@@ -164,22 +164,6 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                     }
                 }
             }
-            // last SMS (from "ההודעות שלי" / any SMS app)
-            sms?.let { m ->
-                item {
-                    DayHeader("הודעה אחרונה")
-                    CardBox(Modifier.clickable { Act.sms(ctx, main) }) {
-                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Top) {
-                            Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue, modifier = Modifier.size(20.dp).padding(top = 2.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text((if (m.sent) "את/ה: " else "") + m.body, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp)
-                                Text(fmtTime(m.date), fontSize = 12.sp, color = pal.sub, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
-                }
-            }
             // numbers
             if (c != null && c.phones.isNotEmpty()) {
                 item { DayHeader("מספרי טלפון") }
@@ -211,6 +195,22 @@ fun PersonScreen(contact: Contact?, number: String, onBack: () -> Unit) {
                             IconButton(onClick = { Act.email(ctx, e.address) }) { Icon(Icons.Filled.Email, "שלח מייל", tint = MailRed) }
                         }
                         if (i != c.emails.size - 1) RowDivider(18.dp)
+                    }
+                }
+            }
+            // last SMS (from "ההודעות שלי" / any SMS app)
+            sms?.let { m ->
+                item {
+                    DayHeader("הודעה אחרונה")
+                    CardBox(Modifier.clickable { Act.sms(ctx, main) }) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Top) {
+                            Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue, modifier = Modifier.size(20.dp).padding(top = 2.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text((if (m.sent) "את/ה: " else "") + m.body, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp)
+                                Text(fmtTime(m.date), fontSize = 12.sp, color = pal.sub, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
                     }
                 }
             }

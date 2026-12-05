@@ -4,4 +4,6 @@
     <string name="sc_voice">פקודה קולית</string>
     <string name="sc_search">חיפוש</string>
     <string name="sc_keypad">לוח מקשים</string>
+    <string name="widget_name">אנשי הקשר שלי — פקודה קולית</string>
+    <string name="widget_desc">מיקרופון לפקודה קולית בעברית ולוח מקשים</string>
 </resources>

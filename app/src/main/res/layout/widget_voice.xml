@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/widget_bg" android:padding="6dp" android:layoutDirection="rtl">
+    <LinearLayout android:id="@+id/w_voice" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/widget_btn" android:paddingStart="14dp" android:paddingEnd="14dp">
+        <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_mic_white"
+            android:contentDescription="פקודה קולית" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp"
+            android:text="פקודה קולית" android:textColor="#FFFFFFFF" android:textSize="16sp" android:textStyle="bold"
+            android:maxLines="1" />
+    </LinearLayout>
+    <ImageView android:id="@+id/w_keypad" android:layout_width="52dp" android:layout_height="match_parent"
+        android:layout_marginStart="6dp" android:padding="13dp" android:src="@drawable/ic_dialpad_blue"
+        android:background="@drawable/widget_btn_light" android:contentDescription="לוח מקשים" />
+</LinearLayout>

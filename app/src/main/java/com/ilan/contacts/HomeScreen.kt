@@ -266,7 +266,7 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
                                 // same slots on every key (digit + two letter lines, empty or not), so all digits sit on one line
                                 Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
                                     // "*" is drawn high and small in the font: enlarge and lower it to match the digits
-                                    if (d == "*") Text(d, fontSize = 44.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(44.sp), modifier = Modifier.offset(y = 7.dp))
+                                    if (d == "*") Text(d, fontSize = 44.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(44.sp), modifier = Modifier.offset(y = 4.dp))
                                     else Text(d, fontSize = 34.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(38.sp))
                                 }
                                 Text(latin.ifEmpty { " " }, fontSize = 12.sp, color = pal.sub, style = tight(14.sp), modifier = Modifier.height(15.dp))

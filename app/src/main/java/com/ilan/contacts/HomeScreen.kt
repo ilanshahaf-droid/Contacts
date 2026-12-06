@@ -262,10 +262,15 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
                         row.forEach { (d, latin, heb) ->
                             Column(Modifier.size(width = 96.dp, height = 70.dp).clip(RoundedCornerShape(35.dp))
                                 .combinedClickable(onClick = { press(d) }, onLongClick = { if (d == "0") press("+") else press(d) }),
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Text(d, fontSize = 34.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(38.sp))
-                                if (latin.isNotEmpty()) Text(latin, fontSize = 12.sp, color = pal.sub, style = tight(14.sp))
-                                if (heb.isNotEmpty()) Text(heb, fontSize = 12.sp, color = pal.sub, style = tight(14.sp))
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top) {
+                                // same slots on every key (digit + two letter lines, empty or not), so all digits sit on one line
+                                Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+                                    // "*" is drawn high and small in the font: enlarge and lower it to match the digits
+                                    if (d == "*") Text(d, fontSize = 44.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(44.sp), modifier = Modifier.offset(y = 7.dp))
+                                    else Text(d, fontSize = 34.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(38.sp))
+                                }
+                                Text(latin.ifEmpty { " " }, fontSize = 12.sp, color = pal.sub, style = tight(14.sp), modifier = Modifier.height(15.dp))
+                                Text(heb.ifEmpty { " " }, fontSize = 12.sp, color = pal.sub, style = tight(14.sp), modifier = Modifier.height(15.dp))
                             }
                         }
                     }

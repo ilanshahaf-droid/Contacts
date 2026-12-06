@@ -12,8 +12,8 @@ android {
         applicationId = "com.ilan.contacts"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "2.1"
+        versionCode = 17
+        versionName = "2.1.1"
     }
 
     // Fixed keystore so every CI build has the same signature (updates install over the old version)

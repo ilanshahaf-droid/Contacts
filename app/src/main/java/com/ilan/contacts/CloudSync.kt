@@ -157,13 +157,13 @@ object CloudSync {
         val since = now - 60L * 24 * 3600_000
         val byNorm = HashMap<String, Contact>(); contacts.forEach { ct -> ct.norms.forEach { byNorm.putIfAbsent(it, ct) } }
         val calls = CallsRepo.load(c).filter { it.date >= since }
-        val recs = RecRepo.match(calls, RecRepo.load(c))
+        val recs = RecRepo.match(calls.filter { it.wa == 0 }, RecRepo.load(c))
         val oldC = runCatching { JSONObject(sp.getString("callHashes", "{}") ?: "{}") }.getOrDefault(JSONObject())
         val callRows = JSONArray(); val callHashes = JSONObject()
         for (k in calls) {
             val ct = byNorm[k.norm]
             val row = JSONObject().put("key", k.key).put("number", k.number).put("name", ct?.name ?: k.cachedName ?: "")
-                .put("lookup", ct?.lookup ?: "").put("label", ct?.phones?.firstOrNull { it.norm == k.norm }?.label ?: "")
+                .put("lookup", ct?.lookup ?: "").put("label", if (k.wa != 0) waLabel(k) else ct?.phones?.firstOrNull { it.norm == k.norm }?.label ?: "")
                 .put("type", k.type).put("at", k.date).put("duration", k.duration).put("note", Store.callNoteByKey(k.key)).put("rec", recs[k.id] != null)
             val h = row.toString().hashCode().toString()
             callHashes.put(k.key, h)

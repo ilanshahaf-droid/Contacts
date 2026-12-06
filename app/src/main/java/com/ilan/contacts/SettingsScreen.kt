@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,6 +135,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Text("צלילי מקשים בלוח המקשים", fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Switch(s.dialTones, { Store.setSettings(s.copy(dialTones = it)) })
                 }
+                WaCallsRow()
                 Text("\"להחזיר שיחה\" מציג שיחות שלא נענו מ:", fontSize = 15.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp))
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(3, 7, 14, 30).forEach { d -> TagChip("$d ימים", s.returnDays == d) { Store.setSettings(s.copy(returnDays = d)) } }
@@ -293,4 +295,26 @@ fun SettingsScreen(onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { Store.deleteTag(t); delTag = null }) { Text("מחק") } },
             dismissButton = { TextButton(onClick = { delTag = null }) { Text("ביטול") } })
     }
+}
+
+/** WhatsApp calls in the call log: on/off, and the notification access it needs */
+@Composable
+fun WaCallsRow() {
+    val ctx = LocalContext.current
+    val s = Store.settings
+    var granted by remember { mutableStateOf(WaCalls.granted(ctx)) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) granted = WaCalls.granted(ctx) }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    fun openAccess() = runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    SwitchRow("שיחות וואטסאפ ביומן השיחות",
+        when { !s.waCalls -> "שיחות קוליות ווידאו מוואטסאפ, לפי ההתראות שלו"; granted -> "פעיל — שיחות חדשות ייכנסו מעכשיו"; else -> "צריך לאשר \"גישה להתראות\" — לחץ כאן" },
+        s.waCalls) { on ->
+        Store.setSettings(s.copy(waCalls = on))
+        if (on && !WaCalls.granted(ctx)) openAccess() else if (on) WaCalls.rebind(ctx)
+        Repo.refresh(ctx)
+    }
+    if (s.waCalls && !granted) TextButton(onClick = { openAccess() }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אישור גישה להתראות") }
 }

@@ -95,6 +95,7 @@ val avatarColors = listOf(0xFF5C7CFA, 0xFF20B486, 0xFFEF6A5A, 0xFF9775FA, 0xFFF4
 fun avatarColor(key: String) = Color(avatarColors[(key.hashCode() and 0x7fffffff) % avatarColors.size])
 val MissedRed = Color(0xFFE5483E)
 val InGreen = Color(0xFF1FA463)
+val WaGreen = Color(0xFF25D366)
 val OutBlue = Color(0xFF3B82F6)
 val Amber = Color(0xFFF4A62A)
 val MailRed = Color(0xFFEA4335)
@@ -265,6 +266,7 @@ fun typeColor(c: Call): Color = when {
 fun CallTypeIcon(c: Call, size: Dp = 16.dp) {
     val res = when { c.missed -> R.drawable.ic_missed; c.outgoing -> R.drawable.ic_out; else -> R.drawable.ic_in }
     Icon(painterResource(res), null, tint = typeColor(c), modifier = Modifier.size(size))
+    if (c.wa != 0) { Spacer(Modifier.width(3.dp)); Icon(painterResource(R.drawable.ic_wa), "וואטסאפ", tint = WaGreen, modifier = Modifier.size(size)) }
 }
 
 /** small mic shown next to a recorded call */

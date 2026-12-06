@@ -40,7 +40,8 @@ data class Contact(
 
 data class Call(
     val id: Long, val number: String, val norm: String, val cachedName: String?,
-    val type: Int, val date: Long, val duration: Long
+    val type: Int, val date: Long, val duration: Long,
+    val wa: Int = 0                 // WhatsApp call: 1 voice, 2 video (0 = a regular phone call)
 ) {
     val missed: Boolean get() = type == CallLog.Calls.MISSED_TYPE || type == CallLog.Calls.VOICEMAIL_TYPE || type == CallLog.Calls.REJECTED_TYPE
     val outgoing: Boolean get() = type == CallLog.Calls.OUTGOING_TYPE
@@ -194,9 +195,8 @@ object ContactsRepo {
 
 object CallsRepo {
     fun load(ctx: Context): List<Call> {
-        if (!has(ctx, Manifest.permission.READ_CALL_LOG)) return emptyList()
         val out = ArrayList<Call>()
-        runCatching {
+        if (has(ctx, Manifest.permission.READ_CALL_LOG)) runCatching {
             ctx.contentResolver.query(CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
                 null, null, "${CallLog.Calls.DATE} DESC")?.use { c ->
@@ -206,6 +206,8 @@ object CallsRepo {
                 }
             }
         }
+        val wa = runCatching { WaCalls.load(ctx) }.getOrDefault(emptyList())
+        if (wa.isNotEmpty()) { out += wa; out.sortByDescending { it.date } }
         return out
     }
 }
@@ -259,7 +261,7 @@ object Snapshot {
                 .put(org.json.JSONArray().also { m -> c.emails.forEach { m.put(it.address).put(it.label) } }).put(c.birthday))
         } })
         o.put("k", org.json.JSONArray().also { a -> calls.take(400).forEach { k ->
-            a.put(org.json.JSONArray().put(k.id).put(k.number).put(k.cachedName ?: "").put(k.type).put(k.date).put(k.duration))
+            a.put(org.json.JSONArray().put(k.id).put(k.number).put(k.cachedName ?: "").put(k.type).put(k.date).put(k.duration).put(k.wa))
         } })
         val f = file(ctx); val tmp = java.io.File(f.path + ".tmp")
         tmp.writeText(o.toString()); tmp.renameTo(f)
@@ -279,7 +281,7 @@ object Snapshot {
         val ka = o.getJSONArray("k")
         val calls = (0 until ka.length()).map { i ->
             val x = ka.getJSONArray(i); val n = x.getString(1)
-            Call(x.getLong(0), n, norm(n), x.getString(2).ifEmpty { null }, x.getInt(3), x.getLong(4), x.getLong(5))
+            Call(x.getLong(0), n, norm(n), x.getString(2).ifEmpty { null }, x.getInt(3), x.getLong(4), x.getLong(5), x.optInt(6, 0))
         }
         contacts to calls
     }.getOrNull()
@@ -404,7 +406,7 @@ object Repo {
                     mainHandler.post { calls = k }
                     val e = fEvents.get()
                     val r = fRecs.get()
-                    val rm = RecRepo.match(k, r)
+                    val rm = RecRepo.match(k.filter { it.wa == 0 }, r)
                     val moves = staleKeyMoves(app, c)
                     mainHandler.post {
                         events = e; recs = r; recOf = rm
@@ -438,7 +440,7 @@ object Repo {
         ?: call.cachedName?.takeIf { it.isNotBlank() } ?: call.number.takeIf { it.isNotBlank() }?.let { fmtNum(it) } ?: "מספר חסוי"
 
     /** "נייד" / "עבודה" … for the number of this call, if it's a saved contact */
-    fun labelFor(call: Call): String = contactFor(call.norm)?.phones?.firstOrNull { it.norm == call.norm }?.label ?: ""
+    fun labelFor(call: Call): String = if (call.wa != 0) waLabel(call) else contactFor(call.norm)?.phones?.firstOrNull { it.norm == call.norm }?.label ?: ""
 
     fun callsOf(c: Contact): List<Call> { val n = c.norms; return calls.filter { it.norm in n } }
 

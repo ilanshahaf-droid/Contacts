@@ -299,7 +299,7 @@ private fun groupCalls(list: List<Call>): List<CallGroup> {
     for (c in list) {
         val p = cur.lastOrNull()
         val same = p != null && p.norm == c.norm && p.norm.isNotEmpty() && day.format(Date(p.date)) == day.format(Date(c.date)) &&
-            p.missed == c.missed && Repo.recOf[c.id] == null && Repo.recOf[p.id] == null
+            p.missed == c.missed && p.wa == c.wa && Repo.recOf[c.id] == null && Repo.recOf[p.id] == null
         if (same) cur += c else { if (cur.isNotEmpty()) groups += CallGroup(cur); cur = arrayListOf(c) }
     }
     if (cur.isNotEmpty()) groups += CallGroup(cur)
@@ -369,7 +369,10 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
                             if (note != null) Text("📝 $note", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = pal.sub)
                         }
                         if (rec != null) MicButton(openRec == c.id) { openRec = if (openRec == c.id) null else c.id }
-                        if (c.number.isNotBlank()) IconButton(onClick = { Act.call(ctx, c.number) }) { Icon(Icons.Filled.Call, "התקשר", tint = InGreen) }
+                        if (c.number.isNotBlank()) {
+                            if (c.wa != 0) IconButton(onClick = { Act.whatsapp(ctx, c.number) }) { Icon(painterResource(R.drawable.ic_wa), "וואטסאפ", tint = WaGreen) }
+                            else IconButton(onClick = { Act.call(ctx, c.number) }) { Icon(Icons.Filled.Call, "התקשר", tint = InGreen) }
+                        }
                     }
                     if (rec != null && openRec == c.id) RecPlayer(rec, c) { openRec = null }
                     if (i != gs.size - 1) RowDivider()
@@ -398,12 +401,13 @@ fun ReturnList(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (S
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text((if (p.count > 1) "${p.count} שיחות שלא נענו" else "שיחה שלא נענתה") + " · " + ago(p.last.date), fontSize = 13.sp, color = MissedRed)
+                        Text((if (p.count > 1) "${p.count} שיחות שלא נענו" else "שיחה שלא נענתה") + (if (p.last.wa != 0) " בוואטסאפ" else "") + " · " + ago(p.last.date), fontSize = 13.sp, color = MissedRed)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SmallAction("התקשר", InGreen, Modifier.weight(1f), { Icon(Icons.Filled.Call, null, tint = InGreen, modifier = Modifier.size(17.dp)) }) { Act.call(ctx, p.number) }
-                    SmallAction("הודעה", OutBlue, Modifier.weight(1f), { Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue, modifier = Modifier.size(17.dp)) }) { Act.sms(ctx, p.number) }
+                    if (p.last.wa != 0) SmallAction("וואטסאפ", WaGreen, Modifier.weight(1f), { Icon(painterResource(R.drawable.ic_wa), null, tint = WaGreen, modifier = Modifier.size(17.dp)) }) { Act.whatsapp(ctx, p.number) }
+                    else SmallAction("הודעה", OutBlue, Modifier.weight(1f), { Icon(painterResource(R.drawable.ic_chat), null, tint = OutBlue, modifier = Modifier.size(17.dp)) }) { Act.sms(ctx, p.number) }
                     SmallAction("תזכורת", Amber, Modifier.weight(1f), { Icon(painterResource(R.drawable.ic_alarm), null, tint = Amber, modifier = Modifier.size(17.dp)) }) {
                         Act.remind(ctx, contact?.name ?: "", p.number); Store.markHandled(p.norm)
                     }

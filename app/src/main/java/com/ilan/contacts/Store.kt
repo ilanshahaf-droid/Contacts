@@ -22,7 +22,8 @@ data class Settings(
     val summaryHour: Int = 20,
     val sections: String = "phones,emails,meetings,tasks,sms,tags,note,history",   // order of the contact page
     val announceInCar: Boolean = true,  // say who is calling when connected to the car
-    val carName: String = "HyundaiBT"
+    val carName: String = "HyundaiBT",
+    val waCalls: Boolean = false        // WhatsApp calls in the call log (read from WhatsApp's notifications)
 )
 
 /** Everything that is ours (not in the phone's contacts): tags, notes, call notes, handled missed calls, settings */
@@ -168,7 +169,7 @@ object Store {
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
             .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones)
             .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour).put("sections", st.sections)
-            .put("announceInCar", st.announceInCar).put("carName", st.carName))
+            .put("announceInCar", st.announceInCar).put("carName", st.carName).put("waCalls", st.waCalls))
         return o
     }
 
@@ -189,7 +190,7 @@ object Store {
                 s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall),
                 s.optBoolean("callCard", d.callCard), s.optBoolean("blockSpam", d.blockSpam), s.optBoolean("bdayNotif", d.bdayNotif),
                 s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour), s.optString("sections", d.sections),
-                s.optBoolean("announceInCar", d.announceInCar), s.optString("carName", d.carName))
+                s.optBoolean("announceInCar", d.announceInCar), s.optString("carName", d.carName), s.optBoolean("waCalls", d.waCalls))
         }
     }
 

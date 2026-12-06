@@ -65,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -192,14 +193,61 @@ private val KeyFont: androidx.compose.ui.text.font.FontFamily by lazy {
     if (t != null) androidx.compose.ui.text.font.FontFamily(t) else androidx.compose.ui.text.font.FontFamily.Default
 }
 
+/**
+ * The 12 keys, laid out like Samsung's keypad. Every key has the same slots, and each digit is placed by its baseline
+ * (not centred), so all digits stand on exactly one line whatever the glyph or font. Sizes are fixed (don't grow with
+ * the phone's font size), like the phone's own dialer.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun KeypadGrid(onPress: (String) -> Unit, onLong: (String) -> Unit) {
+    val pal = LocalPal.current
+    val ink = MaterialTheme.colorScheme.onSurface
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val digitSize = with(dens) { 40.dp.toSp() }
+    val letterSize = with(dens) { 13.dp.toSp() }
+    KEYS.forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            row.forEach { (d, latin, heb) ->
+                Box(Modifier.size(width = 96.dp, height = 80.dp).clip(RoundedCornerShape(40.dp))
+                    .combinedClickable(onClick = { onPress(d) }, onLongClick = { onLong(d) })) {
+                    if (d == "*") StarGlyph(ink, Modifier.align(Alignment.TopCenter).padding(top = KEY_BASE - KEY_CAP / 2 - 13.dp).size(26.dp))
+                    else OnBaseline(d, digitSize, ink, KEY_BASE, KeyFont)
+                    if (d == "1") Icon(painterResource(R.drawable.ic_voicemail), "תא קולי", tint = pal.sub,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = KEY_BASE + 8.dp).size(width = 22.dp, height = 12.dp))
+                    else {
+                        if (latin.isNotEmpty()) OnBaseline(latin, letterSize, pal.sub, KEY_BASE + 16.dp, KeyFont)
+                        if (heb.isNotEmpty()) OnBaseline(heb, letterSize, pal.sub, KEY_BASE + 31.dp, null)
+                    }
+                }
+            }
+        }
+    }
+}
+private val KEY_BASE = 44.dp      // digit baseline, from the top of the key
+private val KEY_CAP = 28.dp       // height of a digit (40dp font)
+
+/** Text whose baseline sits exactly [baseline] from the top of the parent box, centred horizontally */
+@Composable
+private fun OnBaseline(text: String, size: androidx.compose.ui.unit.TextUnit, color: Color, baseline: androidx.compose.ui.unit.Dp, font: androidx.compose.ui.text.font.FontFamily?) {
+    Text(text, fontSize = size, color = color, fontFamily = font, maxLines = 1, softWrap = false,
+        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+        modifier = Modifier.layout { m, c ->
+            val p = m.measure(androidx.compose.ui.unit.Constraints())
+            val fb = p[androidx.compose.ui.layout.FirstBaseline]
+            val w = c.maxWidth
+            layout(w, c.maxHeight) { p.place((w - p.width) / 2, baseline.roundToPx() - fb) }
+        })
+}
+
 /** "*" drawn as a six-armed star the size of a digit (the font's asterisk is small and sits high) */
 @Composable
-private fun StarGlyph(color: Color) {
-    androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
-        val r = size.minDimension / 2f; val c = center; val w = 2.6.dp.toPx()
+private fun StarGlyph(color: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val r = size.minDimension / 2f; val c = center; val w = 2.5.dp.toPx()
         for (deg in listOf(90.0, 30.0, 150.0)) {
             val a = Math.toRadians(deg); val dx = (kotlin.math.cos(a) * r).toFloat(); val dy = (kotlin.math.sin(a) * r).toFloat()
-            drawLine(color, androidx.compose.ui.geometry.Offset(c.x - dx, c.y - dy), androidx.compose.ui.geometry.Offset(c.x + dx, c.y + dy), w)
+            drawLine(color, androidx.compose.ui.geometry.Offset(c.x - dx, c.y - dy), androidx.compose.ui.geometry.Offset(c.x + dx, c.y + dy), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         }
     }
 }
@@ -276,27 +324,7 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
         // keys (always left-to-right, like any phone)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 40.dp)) {
-                // Laid out like Samsung's keypad: every key has the same slots (digit, then two letter lines), so digits line up
-                KEYS.forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        row.forEach { (d, latin, heb) ->
-                            Column(Modifier.size(width = 96.dp, height = 80.dp).clip(RoundedCornerShape(40.dp))
-                                .combinedClickable(onClick = { press(d) }, onLongClick = { when (d) { "0" -> press("+"); "1" -> Act.voicemail(ctx); else -> press(d) } }),
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top) {
-                                Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(46.dp), contentAlignment = Alignment.Center) {
-                                    if (d == "*") StarGlyph(MaterialTheme.colorScheme.onSurface)
-                                    else Text(d, fontSize = 40.sp, fontFamily = KeyFont, color = MaterialTheme.colorScheme.onSurface, style = tight(44.sp))
-                                }
-                                if (d == "1") Box(Modifier.height(30.dp), contentAlignment = Alignment.TopCenter) {
-                                    Icon(painterResource(R.drawable.ic_voicemail), "תא קולי", tint = pal.sub, modifier = Modifier.padding(top = 2.dp).size(width = 22.dp, height = 12.dp))
-                                } else {
-                                    Text(latin.ifEmpty { " " }, fontSize = 13.sp, fontFamily = KeyFont, color = pal.sub, style = tight(15.sp), modifier = Modifier.height(15.dp))
-                                    Text(heb.ifEmpty { " " }, fontSize = 13.sp, color = pal.sub, style = tight(15.sp), modifier = Modifier.height(15.dp))
-                                }
-                            }
-                        }
-                    }
-                }
+                KeypadGrid(onPress = { press(it) }, onLong = { d -> when (d) { "0" -> press("+"); "1" -> Act.voicemail(ctx); else -> press(d) } })
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(92.dp, 62.dp), contentAlignment = Alignment.Center) {
                         if (digits.length >= 3) IconButton(onClick = { Act.sms(ctx, num) }) { Icon(painterResource(R.drawable.ic_chat), "הודעה", tint = OutBlue) }

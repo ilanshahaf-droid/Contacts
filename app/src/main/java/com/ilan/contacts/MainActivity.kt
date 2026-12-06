@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Repo.refresh(this)
         ContactsWidget.updateAll(this)
+        CloudSync.onOpen(this)
         if (voiceOnResume) { voiceOnResume = false; mainHandler.postDelayed({ startVoice() }, 250) }
     }
 

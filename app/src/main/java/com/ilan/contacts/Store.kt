@@ -54,7 +54,10 @@ object Store {
         if (missedSeen == 0L) { missedSeen = System.currentTimeMillis(); prefs.edit().putString("data", toJson().toString()).apply() }
     }
 
-    private fun save() { prefs.edit().putString("data", toJson().toString()).apply(); version++ }
+    private fun save() {
+        prefs.edit().putString("data", toJson().toString()).apply(); version++
+        appCtx?.let { CloudSync.soon(it) }     // keep the web version up to date
+    }
 
     // ---- reads (touch `version` so Compose recomposes on change)
     val settings: Settings get() { version; return st }
@@ -103,6 +106,11 @@ object Store {
         val s = contactTags.getOrPut(lookup) { mutableSetOf() }
         if (!s.remove(tag)) s += tag
         if (s.isEmpty()) contactTags.remove(lookup)
+        save()
+    }
+    fun setTags(lookup: String, tags: List<String>) {
+        tags.forEach { if (it !in tagList) tagList += it }
+        if (tags.isEmpty()) contactTags.remove(lookup) else contactTags[lookup] = tags.toMutableSet()
         save()
     }
     fun addTagTo(lookup: String, tag: String) {

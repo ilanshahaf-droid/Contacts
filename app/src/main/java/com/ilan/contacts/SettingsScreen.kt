@@ -163,6 +163,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אפשר הצגה מעל מסך השיחה (בלי זה תופיע התראה)") }
             }
             item {
+                DayHeader("גרסת ווב")
+                var st by remember { mutableStateOf(CloudSync.status(ctx)) }
+                Text("מסתנכרן דרך החיבור של \"סדר יום\". " + st, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                Row(Modifier.padding(horizontal = 12.dp)) {
+                    TextButton(onClick = { st = "מסנכרן…"; CloudSync.now(ctx) { st = CloudSync.status(ctx) } }) { Text("סנכרן עכשיו") }
+                    TextButton(onClick = {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ilanshahaf-droid.github.io/Contacts-web/"))) }
+                    }) { Text("פתח את גרסת הווב") }
+                }
+            }
+            item {
                 DayHeader("ברכב")
                 SwitchRow("הקראת שם המתקשר ברכב", "כשהטלפון מחובר לבלוטות' של הרכב", s.announceInCar) { Store.setSettings(s.copy(announceInCar = it)) }
                 var car by remember { mutableStateOf(s.carName) }

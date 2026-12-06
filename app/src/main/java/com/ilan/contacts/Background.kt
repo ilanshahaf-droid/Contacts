@@ -138,7 +138,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
                 CardOverlay.hide(app)
                 // the call ended: a moment later the call log has it -> update our missed-calls notification + icon badge
                 val pr = goAsync()
-                Thread { try { Thread.sleep(2500); Notifs.missed(app); Bridge.callsChanged(app) } catch (_: Throwable) { } finally { pr.finish() } }.start()
+                Thread { try { Thread.sleep(2500); Notifs.missed(app); Bridge.callsChanged(app); CloudSync.now(app) } catch (_: Throwable) { } finally { pr.finish() } }.start()
             }
             else -> CardOverlay.hide(app)
         }
@@ -362,6 +362,7 @@ class DailyReceiver : BroadcastReceiver() {
                     "com.ilan.contacts.DAILY_BDAY" -> Notifs.birthdays(app)
                     "com.ilan.contacts.DAILY_SUMMARY" -> Notifs.summary(app)
                 }
+                CloudSync.now(app)
                 Daily.schedule(app)
             } catch (_: Throwable) { } finally { pr.finish() }
         }.start()

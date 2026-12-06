@@ -15,6 +15,12 @@ object Act {
     const val MESSAGES = "com.ilan.messages"
     const val REMINDERS = "com.ilan.reminders"
 
+    /** voicemail (long-press 1, like the Samsung keypad) */
+    fun voicemail(ctx: android.content.Context) {
+        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_CALL, android.net.Uri.fromParts("voicemail", "", null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("voicemail", "", null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+
     fun call(ctx: Context, number: String) {
         if (number.isBlank()) return
         val uri = Uri.parse("tel:" + Uri.encode(number))

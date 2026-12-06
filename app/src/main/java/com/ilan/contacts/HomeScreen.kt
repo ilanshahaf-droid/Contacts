@@ -174,8 +174,8 @@ fun BottomPill(tab: String, pending: Int, modifier: Modifier, onTab: (String) ->
 
 private val KEYS = listOf(
     listOf(Triple("1", "", ""), Triple("2", "ABC", "דהו"), Triple("3", "DEF", "אבג")),
-    listOf(Triple("4", "GHI", "מנן"), Triple("5", "JKL", "יכל"), Triple("6", "MNO", "זחט")),
-    listOf(Triple("7", "PQRS", "רשת"), Triple("8", "TUV", "צקץ"), Triple("9", "WXYZ", "סעפף")),
+    listOf(Triple("4", "GHI", "מםנן"), Triple("5", "JKL", "יכךל"), Triple("6", "MNO", "זחט")),
+    listOf(Triple("7", "PQRS", "רשת"), Triple("8", "TUV", "צץק"), Triple("9", "WXYZ", "סעפף")),
     listOf(Triple("*", "", ""), Triple("0", "+", ""), Triple("#", "", ""))
 )
 
@@ -183,6 +183,25 @@ private fun phoneMatches(number: String, norm: String, d: String): Boolean {
     if (d.length < 2) return false
     val pd = number.filter { it.isDigit() }
     return pd.contains(d) || (norm.isNotEmpty() && ("0$norm").contains(d)) || (d.startsWith("972") && d.length > 4 && norm.contains(d.drop(3)))
+}
+
+/** Samsung's own font (SamsungOne) when the phone has it, otherwise the regular one */
+private val KeyFont: androidx.compose.ui.text.font.FontFamily by lazy {
+    val def = android.graphics.Typeface.DEFAULT
+    val t = listOf("sec", "samsungone", "sec-roboto-light").map { android.graphics.Typeface.create(it, android.graphics.Typeface.NORMAL) }.firstOrNull { it != def && it != android.graphics.Typeface.SANS_SERIF }
+    if (t != null) androidx.compose.ui.text.font.FontFamily(t) else androidx.compose.ui.text.font.FontFamily.Default
+}
+
+/** "*" drawn as a six-armed star the size of a digit (the font's asterisk is small and sits high) */
+@Composable
+private fun StarGlyph(color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+        val r = size.minDimension / 2f; val c = center; val w = 2.6.dp.toPx()
+        for (deg in listOf(90.0, 30.0, 150.0)) {
+            val a = Math.toRadians(deg); val dx = (kotlin.math.cos(a) * r).toFloat(); val dy = (kotlin.math.sin(a) * r).toFloat()
+            drawLine(color, androidx.compose.ui.geometry.Offset(c.x - dx, c.y - dy), androidx.compose.ui.geometry.Offset(c.x + dx, c.y + dy), w)
+        }
+    }
 }
 
 private fun tight(lh: androidx.compose.ui.unit.TextUnit) = TextStyle(lineHeight = lh, platformStyle = PlatformTextStyle(includeFontPadding = false))
@@ -256,21 +275,24 @@ fun KeypadTab(onContact: (String) -> Unit, onNumber: (String) -> Unit) {
         }
         // keys (always left-to-right, like any phone)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 40.dp)) {
+                // Laid out like Samsung's keypad: every key has the same slots (digit, then two letter lines), so digits line up
                 KEYS.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         row.forEach { (d, latin, heb) ->
-                            Column(Modifier.size(width = 96.dp, height = 70.dp).clip(RoundedCornerShape(35.dp))
-                                .combinedClickable(onClick = { press(d) }, onLongClick = { if (d == "0") press("+") else press(d) }),
+                            Column(Modifier.size(width = 96.dp, height = 80.dp).clip(RoundedCornerShape(40.dp))
+                                .combinedClickable(onClick = { press(d) }, onLongClick = { when (d) { "0" -> press("+"); "1" -> Act.voicemail(ctx); else -> press(d) } }),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top) {
-                                // same slots on every key (digit + two letter lines, empty or not), so all digits sit on one line
-                                Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                                    // "*" is drawn high and small in the font: enlarge and lower it to match the digits
-                                    if (d == "*") Text(d, fontSize = 44.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(44.sp), modifier = Modifier.offset(y = 4.dp))
-                                    else Text(d, fontSize = 34.sp, color = MaterialTheme.colorScheme.onSurface, style = tight(38.sp))
+                                Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(46.dp), contentAlignment = Alignment.Center) {
+                                    if (d == "*") StarGlyph(MaterialTheme.colorScheme.onSurface)
+                                    else Text(d, fontSize = 40.sp, fontFamily = KeyFont, color = MaterialTheme.colorScheme.onSurface, style = tight(44.sp))
                                 }
-                                Text(latin.ifEmpty { " " }, fontSize = 12.sp, color = pal.sub, style = tight(14.sp), modifier = Modifier.height(15.dp))
-                                Text(heb.ifEmpty { " " }, fontSize = 12.sp, color = pal.sub, style = tight(14.sp), modifier = Modifier.height(15.dp))
+                                if (d == "1") Box(Modifier.height(30.dp), contentAlignment = Alignment.TopCenter) {
+                                    Icon(painterResource(R.drawable.ic_voicemail), "תא קולי", tint = pal.sub, modifier = Modifier.padding(top = 2.dp).size(width = 22.dp, height = 12.dp))
+                                } else {
+                                    Text(latin.ifEmpty { " " }, fontSize = 13.sp, fontFamily = KeyFont, color = pal.sub, style = tight(15.sp), modifier = Modifier.height(15.dp))
+                                    Text(heb.ifEmpty { " " }, fontSize = 13.sp, color = pal.sub, style = tight(15.sp), modifier = Modifier.height(15.dp))
+                                }
                             }
                         }
                     }

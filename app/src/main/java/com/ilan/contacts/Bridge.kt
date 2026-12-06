@@ -159,8 +159,14 @@ fun mentions(c: Contact, text: String, uniqueFirst: Boolean): Boolean {
         if (c.nickname.length >= 2) add(c.nickname)
         if (first.length >= 3 && uniqueFirst) add(first)
     }
-    return keys.any { k -> Regex("(^|[^\\p{L}])[והלבמש]?" + Regex.escape(k) + "($|[^\\p{L}])").containsMatchIn(text) }
+    // "אמא של סהר" is someone else's mother: a family word followed by "של" (not "שלי") isn't this contact
+    return keys.any { k ->
+        val tail = if (k in FAMILY_WORDS) "(?!\\s+של(?:$|[^\\p{L}]))" else ""
+        Regex("(^|[^\\p{L}])[והלבמש]?" + Regex.escape(k) + tail + "($|[^\\p{L}])").containsMatchIn(text)
+    }
 }
+private val FAMILY_WORDS = setOf("אמא", "אבא", "סבא", "סבתא", "אמי", "אבי", "אח", "אחות", "אחי", "אחותי", "דוד", "דודה", "בן", "בת", "הבן", "הבת",
+    "אשתי", "בעלי", "גיס", "גיסה", "חמי", "חמותי", "הורים", "ההורים", "סבים", "נכד", "נכדה", "בן דוד", "בת דודה")
 
 // ====================================================================== say who is calling, in the car
 

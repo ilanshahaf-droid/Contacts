@@ -15,6 +15,13 @@ object Ui {
     var focusSearch by mutableIntStateOf(0)
     var cmd by mutableStateOf<Cmd?>(null)
     var heard by mutableStateOf("")
+    // list positions kept here, so coming back from a contact page returns to the same place
+    val allList = androidx.compose.foundation.lazy.LazyListState()
+    val searchList = androidx.compose.foundation.lazy.LazyListState()
+    val recentList = androidx.compose.foundation.lazy.LazyListState()
+    val returnList = androidx.compose.foundation.lazy.LazyListState()
+    val favGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    var listKey = ""; var searchKey = ""; var recentKey = ""
 }
 
 sealed class Cmd {

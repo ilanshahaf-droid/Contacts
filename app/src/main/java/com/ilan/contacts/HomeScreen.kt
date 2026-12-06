@@ -334,7 +334,8 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
     val groups = groupCalls(list)
     if (groups.isEmpty()) { EmptyText(if (Ui.recentFilter == "rec") "לא נמצאו שיחות מוקלטות\n(צריך לאשר גישה לקבצי שמע)" else "אין שיחות להצגה"); return }
     val byDay = groups.groupBy { dayLabel(it.first.date) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
+    LaunchedEffect(Ui.recentFilter) { if (Ui.recentKey != Ui.recentFilter) { Ui.recentKey = Ui.recentFilter; Ui.recentList.scrollToItem(0) } }
+    LazyColumn(Modifier.fillMaxSize(), state = Ui.recentList, contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
         byDay.forEach { (day, gs) ->
             item(key = "d$day") { DayHeader(day) }
             itemsIndexed(gs, key = { _, g -> "g" + g.first.id }) { i, g ->
@@ -390,7 +391,7 @@ fun ReturnList(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (S
     val ctx = LocalContext.current
     val pal = LocalPal.current
     if (pending.isEmpty()) { EmptyText("אין שיחות שמחכות לך 🎉\nכל השיחות שלא נענו מ-${Store.settings.returnDays} הימים האחרונים כבר טופלו"); return }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = Ui.returnList, contentPadding = PaddingValues(top = 8.dp, bottom = LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(pending, key = { it.norm }) { p ->
             val contact = Repo.contactFor(p.norm)
             val name = contact?.name ?: Repo.nameFor(p.last)
@@ -456,7 +457,7 @@ fun FavoritesTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: 
     if (!Repo.loaded) return
     val bdays = Repo.contacts.filter { !it.noName && it.birthday.isNotBlank() }
         .mapNotNull { c -> bdayNext(c.birthday)?.let { (d, age) -> Triple(c, d, age) } }.filter { it.second <= 14 }.sortedBy { it.second }.take(8)
-    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = LocalBottomSpace.current)) {
+    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), state = Ui.favGrid, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = LocalBottomSpace.current)) {
         if (bdays.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { BirthdaysCard(bdays, onContact) }
         if (favs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("עוד אין מועדפים — פתח איש קשר ולחץ על הכוכב ⭐", Modifier.padding(24.dp), textAlign = TextAlign.Center, color = pal.sub)
@@ -566,7 +567,9 @@ fun ContactsTab(onContact: (String) -> Unit, onNumber: (String) -> Unit, menu: @
     val headerIndex = HashMap<String, Int>()
     var idx = 0
     sections.forEach { (l, cs) -> headerIndex[l] = idx; idx += 1 + cs.size }
-    val state = rememberLazyListState()
+    val state = Ui.allList
+    val listKey = tf ?: ""
+    LaunchedEffect(listKey) { if (Ui.listKey != listKey) { Ui.listKey = listKey; state.scrollToItem(0) } }
     val scope = rememberCoroutineScope()
     var barH by remember { mutableIntStateOf(1) }
     var bubble by remember { mutableStateOf<String?>(null) }
@@ -658,7 +661,8 @@ fun SearchResults(q0: String, onContact: (String) -> Unit, onNumber: (String) ->
     val known = contacts.flatMap { it.norms }.toSet()
     val unknown = if (!numeric) emptyList() else Repo.calls.filter { it.norm.isNotEmpty() && it.norm !in known && Repo.contactFor(it.norm) == null && phoneMatches(it.number, it.norm, digits) }
         .distinctBy { it.norm }.take(10)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = LocalBottomSpace.current)) {
+    LaunchedEffect(q) { if (Ui.searchKey != q) { Ui.searchKey = q; Ui.searchList.scrollToItem(0) } }
+    LazyColumn(Modifier.fillMaxSize(), state = Ui.searchList, contentPadding = PaddingValues(top = 10.dp, bottom = LocalBottomSpace.current)) {
         if (numeric) item {
             CardBox(Modifier.padding(bottom = 10.dp)) {
                 Row(Modifier.fillMaxWidth().clickable { Act.call(ctx, q) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

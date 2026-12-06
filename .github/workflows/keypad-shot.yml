@@ -1,6 +1,8 @@
 name: Keypad screenshot
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   shot:
     runs-on: ubuntu-latest
@@ -19,3 +21,9 @@ jobs:
         with:
           name: shots
           path: app/build/shots/
+      - name: Push the images to the "shots" branch
+        run: |
+          cd app/build/shots
+          git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@local commit -qm "keypad shots ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots

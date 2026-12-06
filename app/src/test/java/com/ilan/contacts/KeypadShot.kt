@@ -27,7 +27,7 @@ import java.io.File
 /** Renders the keypad to PNG files under build/shots so its alignment can be checked by eye and by pixels */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h900dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w411dp-h900dp-xxhdpi", application = android.app.Application::class)
 class KeypadShot {
     @get:Rule val rule = createComposeRule()
 

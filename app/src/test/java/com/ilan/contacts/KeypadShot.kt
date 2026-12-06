@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** Renders the keypad to build/shots/*.png so its alignment can be checked by eye and by pixels */
+/** Renders the keypad to PNG files under build/shots so its alignment can be checked by eye and by pixels */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h900dp-xxhdpi")

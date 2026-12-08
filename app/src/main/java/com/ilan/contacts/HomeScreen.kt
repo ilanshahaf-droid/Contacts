@@ -405,15 +405,17 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
                         .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(contact?.name ?: "", contact?.photo, contact?.lookup ?: c.norm, 44.dp)
                         Spacer(Modifier.width(12.dp))
+                        // a missed call is red only until you've seen it (it was in the list the last time you opened it)
+                        val newMissed = c.missed && c.type == android.provider.CallLog.Calls.MISSED_TYPE && c.date > prevSeen
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(Repo.nameFor(c) + (if (g.calls.size > 1) "  (${g.calls.size})" else ""), fontSize = 16.sp,
-                                    color = if (c.missed) MissedRed else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if (newMissed) MissedRed else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                                 if (Store.isSpam(c.norm)) { Spacer(Modifier.width(6.dp)); SpamBadge() }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (c.missed && c.type == android.provider.CallLog.Calls.MISSED_TYPE && c.date > prevSeen) {
+                                if (newMissed) {
                                     Text("חדש", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.background(MissedRed, RoundedCornerShape(50)).padding(horizontal = 6.dp))
                                     Spacer(Modifier.width(5.dp))

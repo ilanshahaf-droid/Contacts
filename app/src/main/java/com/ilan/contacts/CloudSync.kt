@@ -165,7 +165,12 @@ object CloudSync {
             if (old.optString(ct.lookup) != h) rows.put(row.put("updated_at", now))
         }
         api.upsert("ct_contacts", "user_id,lookup", rows)
-        val gone = old.keys().asSequence().filter { !hashes.has(it) }.toList()
+        // remove from the web every contact the phone no longer has — also ones left over from an earlier install or
+        // whose key changed (the phone's own list of what it sent can miss them, and they'd show up twice on the web)
+        val onServer = if (contacts.isEmpty()) emptyList() else runCatching {
+            val a = JSONArray(api.call("GET", "/rest/v1/ct_contacts?select=lookup")); (0 until a.length()).map { a.getJSONObject(it).optString("lookup") }
+        }.getOrDefault(emptyList())
+        val gone = (old.keys().asSequence().toList() + onServer).toSet().filter { it.isNotEmpty() && !hashes.has(it) }
         gone.chunked(60).forEach { ch -> api.call("DELETE", "/rest/v1/ct_contacts?lookup=in.(${inList(ch)})") }
 
         // calls of the last 60 days

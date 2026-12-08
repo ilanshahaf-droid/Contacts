@@ -31,7 +31,7 @@ import java.util.Calendar
 
 // ====================================================================== incoming-call card
 
-data class CallerInfo(val title: String, val spam: Boolean, val tags: List<String>, val note: String, val last: String, val meeting: String)
+data class CallerInfo(val title: String, val spam: Boolean, val tags: List<String>, val note: String, val last: String, val meeting: String, val number: String = "")
 
 object Caller {
     /** what we know about this number; null when there is nothing worth showing (the phone already shows the name) */
@@ -55,8 +55,10 @@ object Caller {
         val meeting = if (nm.length < 2) "" else CalRepo.today(ctx).firstOrNull { e ->
             e.title.contains(nm) || nm.substringBefore(' ').let { f -> f.length >= 3 && Regex("(^|[^\\p{L}])[והלבמש]?" + Regex.escape(f) + "($|[^\\p{L}])").containsMatchIn(e.title) }
         }?.let { (if (it.allDay) "היום" else hm(it.begin)) + " · " + it.title } ?: ""
-        if (!spam && tags.isEmpty() && note.isBlank() && last.isBlank() && meeting.isBlank()) return null
-        return CallerInfo(name ?: fmtNum(number).trim('⁦', '⁩'), spam, tags, note, last, meeting)
+        val empty = !spam && tags.isEmpty() && note.isBlank() && last.isBlank() && meeting.isBlank()
+        // with quick replies on, the card is shown on every call (it carries the reply buttons)
+        if (empty && !(Store.settings.quickReply && number.isNotBlank())) return null
+        return CallerInfo(name ?: fmtNum(number).trim('⁦', '⁩'), spam, tags, note, last, meeting, number)
     }
 }
 
@@ -65,7 +67,8 @@ object CardOverlay {
     private var view: View? = null
 
     fun show(ctx: Context, info: CallerInfo) {
-        if (!Settings.canDrawOverlays(ctx)) { Notifs.caller(ctx, info); return }
+        val onlyReply = !info.spam && info.tags.isEmpty() && info.note.isBlank() && info.last.isBlank() && info.meeting.isBlank()
+        if (!Settings.canDrawOverlays(ctx)) { if (!onlyReply) Notifs.caller(ctx, info); return }
         hide(ctx)
         runCatching {
             val wm = ctx.getSystemService(WindowManager::class.java)
@@ -93,6 +96,28 @@ object CardOverlay {
             if (info.meeting.isNotBlank()) root.addView(tv("📅 " + info.meeting, 14f, 0xFFB87306.toInt(), lines = 1))
             if (info.note.isNotBlank()) root.addView(tv(info.note, 15f, fg))
             if (info.last.isNotBlank()) root.addView(tv("📝 שיחה אחרונה — " + info.last, 14f, sub))
+            if (Store.settings.quickReply && info.number.isNotBlank()) {
+                // decline with a message, like the phone's own "reject with message"
+                val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+                fun pill(text: String, bg: Int, color: Int) = TextView(ctx).apply {
+                    this.text = text; textSize = 15f; setTextColor(color); gravity = Gravity.CENTER
+                    setPadding(d(14), d(9), d(14), d(9)); textDirection = View.TEXT_DIRECTION_RTL
+                    background = GradientDrawable().apply { cornerRadius = d(20).toFloat(); setColor(bg) }
+                }
+                val toggle = pill("💬  דחה עם הודעה", if (dark) 0xFF2E3550.toInt() else 0xFFE3E8FF.toInt(), if (dark) 0xFFB9C6FF.toInt() else 0xFF3D63FF.toInt())
+                toggle.setOnClickListener { list.visibility = if (list.visibility == View.GONE) View.VISIBLE else View.GONE }
+                root.addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(8) })
+                val itemBg = if (dark) 0xFF2A2B31.toInt() else 0xFFF2F3F7.toInt()
+                Store.templates().forEach { t ->
+                    list.addView(pill(t, itemBg, fg).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                        setOnClickListener { QuickReply.send(ctx, info.number, t) } },
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(6) })
+                }
+                list.addView(pill("✏️  הודעה אחרת…", itemBg, sub).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setOnClickListener { QuickReply.compose(ctx, info.number) } },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(6) })
+                root.addView(list)
+            }
             root.addView(tv("אנשי הקשר שלי · הקש כדי להסתיר", 11f, sub, lines = 1).apply { setPadding(0, d(6), 0, 0) })
             root.setOnClickListener { hide(ctx) }
             @Suppress("DEPRECATION")
@@ -366,5 +391,32 @@ class DailyReceiver : BroadcastReceiver() {
                 Daily.schedule(app)
             } catch (_: Throwable) { } finally { pr.finish() }
         }.start()
+    }
+}
+
+
+/** "decline with a message": ends the ringing call and sends a text, like the phone's own quick-decline messages */
+object QuickReply {
+    fun send(ctx: Context, number: String, text: String) {
+        decline(ctx)
+        val sent = if (has(ctx, Manifest.permission.SEND_SMS)) runCatching {
+            val sms = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(android.telephony.SmsManager::class.java) else @Suppress("DEPRECATION") android.telephony.SmsManager.getDefault()
+            sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null); true
+        }.getOrDefault(false) else false
+        if (sent) { Store.markHandled(norm(number)); toast(ctx, "ההודעה נשלחה") }
+        else openSms(ctx, number, text)          // no permission: the message app opens with the text ready
+        CardOverlay.hide(ctx)
+    }
+
+    fun compose(ctx: Context, number: String) { decline(ctx); openSms(ctx, number, ""); CardOverlay.hide(ctx) }
+
+    private fun openSms(ctx: Context, number: String, text: String) = runCatching {
+        ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun decline(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 28 && has(ctx, Manifest.permission.ANSWER_PHONE_CALLS))
+            runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java).endCall() }
     }
 }

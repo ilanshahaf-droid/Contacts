@@ -160,6 +160,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SwitchRow("כרטיס מידע בשיחה נכנסת", "תגיות, הערה, סיכום השיחה האחרונה ופגישה היום — רק כשיש מה להציג", s.callCard) {
                     Store.setSettings(s.copy(callCard = it))
                 }
+                QuickReplyRow()
                 if (!overlayOk) TextButton(onClick = {
                     runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))) }
                 }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אפשר הצגה מעל מסך השיחה (בלי זה תופיע התראה)") }
@@ -317,4 +318,20 @@ fun WaCallsRow() {
         Repo.refresh(ctx)
     }
     if (s.waCalls && !granted) TextButton(onClick = { openAccess() }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אישור גישה להתראות") }
+}
+
+/** "decline with a message" on the incoming-call card, and the two permissions it uses */
+@Composable
+fun QuickReplyRow() {
+    val ctx = LocalContext.current
+    val s = Store.settings
+    val perms = buildList { add(android.Manifest.permission.SEND_SMS); if (android.os.Build.VERSION.SDK_INT >= 28) add(android.Manifest.permission.ANSWER_PHONE_CALLS) }
+    var ok by remember { mutableStateOf(perms.all { has(ctx, it) }) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok = perms.all { has(ctx, it) } }
+    SwitchRow("דחייה עם הודעה", if (!s.quickReply) "כפתור בכרטיס של שיחה נכנסת: דוחה את השיחה ושולח הודעה מוכנה"
+        else if (ok) "פעיל — ההודעות הן ההודעות המוכנות שלך" else "צריך אישור לשליחת הודעות ולניתוק שיחה — לחץ כאן", s.quickReply) { on ->
+        Store.setSettings(s.copy(quickReply = on))
+        if (on && !ok) ask.launch(perms.toTypedArray())
+    }
+    if (s.quickReply && !ok) TextButton(onClick = { ask.launch(perms.toTypedArray()) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("אישור הרשאות") }
 }

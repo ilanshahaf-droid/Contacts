@@ -109,7 +109,21 @@ object CloudSync {
 
         // 1) web -> phone
         val acts = JSONArray(api.call("GET", "/rest/v1/ct_actions?select=*&order=id"))
+        val forcePush = HashSet<String>()      // contacts whose web copy may now be wrong: send them again
         if (acts.length() > 0) {
+            // contact edits / deletions from the web: written to the phone's contacts here (not on the main thread)
+            val byLookup by lazy { ContactsRepo.load(c).associateBy { it.lookup } }
+            var touched = false
+            for (i in 0 until acts.length()) {
+                val a = acts.getJSONObject(i); val kind = a.optString("kind")
+                if (kind != "edit" && kind != "delete") continue
+                val p = a.optJSONObject("payload") ?: JSONObject(); val lk = p.optString("lookup")
+                val ct = byLookup[lk]
+                val ok = ct != null && (if (kind == "delete") WebEdits.delete(c, ct) else WebEdits.edit(c, ct, p))
+                if (!ok) forcePush += lk
+                touched = true
+            }
+            if (touched) mainHandler.post { runCatching { Repo.refresh(c) } }
             val ids = ArrayList<Long>()
             val applied = java.util.concurrent.CountDownLatch(1)
             mainHandler.post {
@@ -137,6 +151,7 @@ object CloudSync {
         val favOrder = Store.favOrder()
         val sp = prefs(c)
         val old = runCatching { JSONObject(sp.getString("hashes", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        forcePush.forEach { old.remove(it) }
         val now = System.currentTimeMillis()
         val rows = JSONArray(); val hashes = JSONObject()
         for (ct in contacts) {

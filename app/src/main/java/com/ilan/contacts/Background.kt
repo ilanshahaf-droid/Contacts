@@ -109,13 +109,27 @@ object CardOverlay {
                 toggle.setOnClickListener { list.visibility = if (list.visibility == View.GONE) View.VISIBLE else View.GONE }
                 root.addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(8) })
                 val itemBg = if (dark) 0xFF2A2B31.toInt() else 0xFFF2F3F7.toInt()
+                // send as: a text (through "ההודעות שלי") or WhatsApp — the last choice is remembered
+                var via = Store.settings.quickVia
+                val viaRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                val onBg = if (dark) 0xFF3D63FF.toInt() else 0xFF3D63FF.toInt(); val waBg = 0xFF1FA463.toInt()
+                val bSms = pill("💬  הודעה", itemBg, fg); val bWa = pill("וואטסאפ", itemBg, fg)
+                fun paint() {
+                    (bSms.background as GradientDrawable).setColor(if (via == "sms") onBg else itemBg); bSms.setTextColor(if (via == "sms") 0xFFFFFFFF.toInt() else fg)
+                    (bWa.background as GradientDrawable).setColor(if (via == "wa") waBg else itemBg); bWa.setTextColor(if (via == "wa") 0xFFFFFFFF.toInt() else fg)
+                }
+                fun pick(v: String) { via = v; paint(); Store.setSettings(Store.settings.copy(quickVia = v)) }
+                bSms.setOnClickListener { pick("sms") }; bWa.setOnClickListener { pick("wa") }; paint()
+                viaRow.addView(bSms, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+                viaRow.addView(bWa, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                list.addView(viaRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(8) })
                 Store.templates().forEach { t ->
                     list.addView(pill(t, itemBg, fg).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                        setOnClickListener { QuickReply.send(ctx, info.number, t) } },
+                        setOnClickListener { if (via == "wa") QuickReply.whatsapp(ctx, info.number, t) else QuickReply.send(ctx, info.number, t) } },
                         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(6) })
                 }
                 list.addView(pill("✏️  הודעה אחרת…", itemBg, sub).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                    setOnClickListener { QuickReply.compose(ctx, info.number) } },
+                    setOnClickListener { if (via == "wa") QuickReply.whatsapp(ctx, info.number, "") else QuickReply.compose(ctx, info.number) } },
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = d(6) })
                 root.addView(list)
             }
@@ -412,6 +426,14 @@ object QuickReply {
         }.getOrDefault(false)
         if (sent) { Store.markHandled(norm(number)); toast(ctx, "ההודעה נשלחה") }
         else openSms(ctx, number, text)          // no permission: the message app opens with the text ready
+        CardOverlay.hide(ctx)
+    }
+
+    /** WhatsApp can't be sent for you: the chat opens with the message ready, one tap on send (unlock the phone first if it's locked) */
+    fun whatsapp(ctx: Context, number: String, text: String) {
+        decline(ctx)
+        val i = Intent(Intent.ACTION_VIEW, Act.waUri(number, text)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(Intent(i).setPackage("com.whatsapp")) }.onFailure { runCatching { ctx.startActivity(i) } }
         CardOverlay.hide(ctx)
     }
 

@@ -24,7 +24,8 @@ data class Settings(
     val announceInCar: Boolean = true,  // say who is calling when connected to the car
     val carName: String = "HyundaiBT",
     val waCalls: Boolean = false,       // WhatsApp calls in the call log (read from WhatsApp's notifications)
-    val quickReply: Boolean = true      // "decline with a message" buttons on the incoming-call card
+    val quickReply: Boolean = true,     // "decline with a message" buttons on the incoming-call card
+    val quickVia: String = "sms"        // ...sent as a text ("sms") or on WhatsApp ("wa"); the last choice is kept
 )
 
 /** Everything that is ours (not in the phone's contacts): tags, notes, call notes, handled missed calls, settings */
@@ -170,7 +171,7 @@ object Store {
         o.put("settings", JSONObject().put("themeMode", st.themeMode).put("accent", st.accent).put("returnDays", st.returnDays)
             .put("lastTab", st.lastTab).put("directCall", st.directCall).put("dialTones", st.dialTones)
             .put("callCard", st.callCard).put("blockSpam", st.blockSpam).put("bdayNotif", st.bdayNotif).put("summaryNotif", st.summaryNotif).put("summaryHour", st.summaryHour).put("sections", st.sections)
-            .put("announceInCar", st.announceInCar).put("carName", st.carName).put("waCalls", st.waCalls).put("quickReply", st.quickReply))
+            .put("announceInCar", st.announceInCar).put("carName", st.carName).put("waCalls", st.waCalls).put("quickReply", st.quickReply).put("quickVia", st.quickVia))
         return o
     }
 
@@ -191,7 +192,7 @@ object Store {
                 s.optString("lastTab", d.lastTab).let { if (it == "return") "recent" else it }, s.optBoolean("dialTones", d.dialTones), s.optBoolean("directCall", d.directCall),
                 s.optBoolean("callCard", d.callCard), s.optBoolean("blockSpam", d.blockSpam), s.optBoolean("bdayNotif", d.bdayNotif),
                 s.optBoolean("summaryNotif", d.summaryNotif), s.optInt("summaryHour", d.summaryHour), s.optString("sections", d.sections),
-                s.optBoolean("announceInCar", d.announceInCar), s.optString("carName", d.carName), s.optBoolean("waCalls", d.waCalls), s.optBoolean("quickReply", d.quickReply))
+                s.optBoolean("announceInCar", d.announceInCar), s.optString("carName", d.carName), s.optBoolean("waCalls", d.waCalls), s.optBoolean("quickReply", d.quickReply), s.optString("quickVia", d.quickVia))
         }
     }
 

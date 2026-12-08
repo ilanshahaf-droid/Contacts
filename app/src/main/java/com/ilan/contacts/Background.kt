@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.provider.Telephony
@@ -399,10 +400,16 @@ class DailyReceiver : BroadcastReceiver() {
 object QuickReply {
     fun send(ctx: Context, number: String, text: String) {
         decline(ctx)
-        val sent = if (has(ctx, Manifest.permission.SEND_SMS)) runCatching {
+        // 1) through "ההודעות שלי" (the phone's SMS app: it may send, and the message lands in the conversation there)
+        var sent = runCatching {
+            ctx.contentResolver.call(Uri.parse("content://com.ilan.messages.send"), "send", null,
+                Bundle().apply { putString("to", number); putString("text", text) })?.getBoolean("ok") == true
+        }.getOrDefault(false)
+        // 2) directly, when this app was allowed to send texts
+        if (!sent && has(ctx, Manifest.permission.SEND_SMS)) sent = runCatching {
             val sms = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(android.telephony.SmsManager::class.java) else @Suppress("DEPRECATION") android.telephony.SmsManager.getDefault()
             sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null); true
-        }.getOrDefault(false) else false
+        }.getOrDefault(false)
         if (sent) { Store.markHandled(norm(number)); toast(ctx, "ההודעה נשלחה") }
         else openSms(ctx, number, text)          // no permission: the message app opens with the text ready
         CardOverlay.hide(ctx)

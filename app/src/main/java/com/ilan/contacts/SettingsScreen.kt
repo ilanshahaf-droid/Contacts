@@ -325,11 +325,12 @@ fun WaCallsRow() {
 fun QuickReplyRow() {
     val ctx = LocalContext.current
     val s = Store.settings
-    val perms = buildList { add(android.Manifest.permission.SEND_SMS); if (android.os.Build.VERSION.SDK_INT >= 28) add(android.Manifest.permission.ANSWER_PHONE_CALLS) }
+    // texts go out through "ההודעות שלי"; only ending the ringing call needs a permission here
+    val perms = if (android.os.Build.VERSION.SDK_INT >= 28) listOf(android.Manifest.permission.ANSWER_PHONE_CALLS) else emptyList()
     var ok by remember { mutableStateOf(perms.all { has(ctx, it) }) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok = perms.all { has(ctx, it) } }
     SwitchRow("דחייה עם הודעה", if (!s.quickReply) "כפתור בכרטיס של שיחה נכנסת: דוחה את השיחה ושולח הודעה מוכנה"
-        else if (ok) "פעיל — ההודעות הן ההודעות המוכנות שלך" else "צריך אישור לשליחת הודעות ולניתוק שיחה — לחץ כאן", s.quickReply) { on ->
+        else if (ok) "פעיל — נשלח דרך \"ההודעות שלי\", מתוך ההודעות המוכנות שלך" else "צריך אישור לניתוק שיחה — לחץ כאן", s.quickReply) { on ->
         Store.setSettings(s.copy(quickReply = on))
         if (on && !ok) ask.launch(perms.toTypedArray())
     }

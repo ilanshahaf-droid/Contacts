@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -78,7 +79,10 @@ import org.json.JSONObject
 
 // ====================================================================== data
 
-data class WItem(val lookup: String, val name: String, val number: String, val photo: String?)
+/** a contact — or a group ("קבוצה": lookup starts with "grp:", name is the group's name, kids are its contacts) shown as one button */
+data class WItem(val lookup: String, val name: String, val number: String, val photo: String?, val kids: List<WItem> = emptyList()) {
+    val isGroup get() = lookup.startsWith("grp:")
+}
 /** action: open | call | sms | wa */
 data class WConf(val items: List<WItem>, val action: String, val title: String)
 
@@ -90,13 +94,17 @@ object WidgetStore {
     fun get(ctx: Context, id: Int): WConf? = runCatching {
         val o = JSONObject(prefs(ctx).getString("w$id", null) ?: return null)
         val a = o.getJSONArray("items")
-        WConf((0 until a.length()).map { i -> a.getJSONObject(i).let { x ->
-            WItem(x.getString("l"), x.optString("n"), x.optString("p"), x.optString("ph").ifEmpty { null }) } },
+        WConf((0 until a.length()).map { i -> item(a.getJSONObject(i)) },
             o.optString("action", "open"), o.optString("title", "אנשי קשר"))
     }.getOrNull()
 
+    private fun item(x: JSONObject): WItem = WItem(x.getString("l"), x.optString("n"), x.optString("p"), x.optString("ph").ifEmpty { null },
+        x.optJSONArray("k")?.let { k -> (0 until k.length()).map { item(k.getJSONObject(it)) } } ?: emptyList())
+    private fun json(it: WItem): JSONObject = JSONObject().put("l", it.lookup).put("n", it.name).put("p", it.number).put("ph", it.photo ?: "")
+        .apply { if (it.isGroup) put("k", JSONArray().apply { it.kids.forEach { k -> put(json(k)) } }) }
+
     fun put(ctx: Context, id: Int, c: WConf) {
-        val a = JSONArray(); c.items.forEach { a.put(JSONObject().put("l", it.lookup).put("n", it.name).put("p", it.number).put("ph", it.photo ?: "")) }
+        val a = JSONArray(); c.items.forEach { a.put(json(it)) }
         prefs(ctx).edit().putString("w$id", JSONObject().put("items", a).put("action", c.action).put("title", c.title).toString()).apply()
     }
 
@@ -105,6 +113,7 @@ object WidgetStore {
 
 /** fresh name / photo / number for a saved contact (it may have been renamed) */
 private fun refresh(ctx: Context, it: WItem): WItem {
+    if (it.isGroup) return it.copy(kids = it.kids.map { k -> refresh(ctx, k) })
     if (!has(ctx, Manifest.permission.READ_CONTACTS)) return it
     return runCatching {
         val uri = ContactsContract.Contacts.lookupContact(ctx.contentResolver, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, it.lookup)) ?: return it
@@ -139,6 +148,7 @@ private fun photoBitmap(ctx: Context, photo: String?): Bitmap? = photo?.let { p 
 }
 
 private fun drawAvatar(ctx: Context, c: Canvas, it: WItem, cx: Float, cy: Float, r: Float) {
+    if (it.isGroup) { drawGroup(ctx, c, it.kids, cx, cy, r); return }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val ph = photoBitmap(ctx, it.photo)
     if (ph != null) {
@@ -156,12 +166,19 @@ private fun drawAvatar(ctx: Context, c: Canvas, it: WItem, cx: Float, cy: Float,
     }
 }
 
+/** a group inside a folder: a small rounded square with up to four tiny photos */
+private fun drawGroup(ctx: Context, c: Canvas, kids: List<WItem>, cx: Float, cy: Float, r: Float) {
+    c.drawRoundRect(RectF(cx - r, cy - r, cx + r, cy + r), r * 0.5f, r * 0.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFDDE3F0.toInt() })
+    val pad = r * 0.22f; val cell = (r * 2 - pad * 2) / 2; val rr = cell / 2 - r * 0.04f
+    kids.take(4).forEachIndexed { i, k -> drawAvatar(ctx, c, k, cx - r + pad + cell * (i % 2) + cell / 2, cy - r + pad + cell * (i / 2) + cell / 2, rr) }
+}
+
 /** one contact: round photo; several: a folder with up to four small photos (like a home-screen folder) */
 fun widgetIcon(ctx: Context, conf: WConf, sizePx: Int = 192): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val s = sizePx.toFloat()
-    if (conf.items.size == 1) {
+    if (conf.items.size == 1 && !conf.items[0].isGroup) {
         drawAvatar(ctx, c, conf.items[0], s / 2, s / 2, s / 2 - 4)
     } else {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDDF2F4F8.toInt() }
@@ -200,8 +217,10 @@ class ContactsWidget : AppWidgetProvider() {
             val conf = conf0.copy(items = conf0.items.map { refresh(ctx, it) })
             WidgetStore.put(ctx, id, conf)
             v.setImageViewBitmap(R.id.wc_icon, widgetIcon(ctx, conf))
-            v.setTextViewText(R.id.wc_label, if (conf.items.size == 1) conf.items[0].name.substringBefore(' ').ifBlank { conf.items[0].name } else conf.title)
-            val pi = if (conf.items.size == 1) PendingIntent.getActivity(ctx, 6000 + id, widgetIntent(ctx, conf.action, conf.items[0]),
+            val single = conf.items.size == 1 && !conf.items[0].isGroup
+            v.setTextViewText(R.id.wc_label, when { single -> conf.items[0].name.substringBefore(' ').ifBlank { conf.items[0].name }
+                conf.items.size == 1 -> conf.items[0].name; else -> conf.title })
+            val pi = if (single) PendingIntent.getActivity(ctx, 6000 + id, widgetIntent(ctx, conf.action, conf.items[0]),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             else PendingIntent.getActivity(ctx, 7000 + id, Intent(ctx, WidgetFolderActivity::class.java)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
@@ -247,10 +266,21 @@ private fun FolderView(conf: WConf, onSaveOrder: (List<WItem>) -> Unit, onEdit: 
     val ctx = LocalContext.current
     val pal = LocalPal.current
     var order by remember { mutableStateOf(conf.items) }
+    // a group opened inside the folder (a widget that is just one group opens straight into it)
+    val onlyGroup = conf.items.size == 1 && conf.items[0].isGroup
+    var open by remember { mutableStateOf(if (onlyGroup) conf.items[0] else null) }
     val reorder = remember { Reorder(canMove = { true }, onMove = { from, to ->
-        val a = order.indexOfFirst { it.lookup == from }; val b = order.indexOfFirst { it.lookup == to }
-        order = order.moved(a, b)
+        val g = open
+        if (g == null) {
+            val a = order.indexOfFirst { it.lookup == from }; val b = order.indexOfFirst { it.lookup == to }
+            order = order.moved(a, b)
+        } else {
+            val a = g.kids.indexOfFirst { it.lookup == from }; val b = g.kids.indexOfFirst { it.lookup == to }
+            val ng = g.copy(kids = g.kids.moved(a, b)); open = ng
+            order = order.map { if (it.lookup == ng.lookup) ng else it }
+        }
     }, onEnd = { onSaveOrder(order) }) }
+    val shown = open?.kids ?: order
     Box(Modifier.fillMaxSize().background(Color(0x66000000))
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         contentAlignment = Alignment.Center) {
@@ -258,26 +288,43 @@ private fun FolderView(conf: WConf, onSaveOrder: (List<WItem>) -> Unit, onEdit: 
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(top = 18.dp, bottom = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(conf.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (open != null && !onlyGroup) Text("→", fontSize = 22.sp, modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                    .clickable { open = null }.padding(end = 10.dp, start = 2.dp))
+                Text(open?.name ?: conf.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text(W_ACTIONS.firstOrNull { it.first == conf.action }?.second ?: "", fontSize = 12.sp, color = pal.sub)
             }
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 460.dp).padding(top = 8.dp), contentPadding = PaddingValues(8.dp)) {
-                items(order, key = { it.lookup }) { it ->
+                items(shown, key = { it.lookup }) { it ->
                     Column((if (reorder.key == it.lookup) Modifier else Modifier.animateItem()).reorderItem(reorder, it.lookup)
                         .clip(RoundedCornerShape(18.dp)).clickable {
+                        if (it.isGroup) { open = it; return@clickable }
                         runCatching { ctx.startActivity(widgetIntent(ctx, conf.action, it)) }
                         onClose()
                     }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Avatar(it.name, it.photo, it.lookup, 60.dp)
+                        if (it.isGroup) GroupTile(it.kids, 60.dp) else Avatar(it.name, it.photo, it.lookup, 60.dp)
                         Spacer(Modifier.height(6.dp))
                         Text(it.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp))
+                            fontWeight = if (it.isGroup) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("לחיצה ארוכה וגרירה — שינוי הסדר", fontSize = 11.sp, color = pal.sub, modifier = Modifier.weight(1f))
                 TextButton(onClick = onEdit) { Text("עריכה") }
+            }
+        }
+    }
+}
+
+/** a group's button: rounded square with up to four small photos, like a folder on the home screen */
+@Composable
+fun GroupTile(kids: List<WItem>, size: androidx.compose.ui.unit.Dp) {
+    val pal = LocalPal.current
+    val cell = size * 0.42f
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(pal.barSel), contentAlignment = Alignment.Center) {
+        Column(verticalArrangement = Arrangement.spacedBy(size * 0.04f)) {
+            kids.take(4).chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(size * 0.04f)) { row.forEach { k -> Avatar(k.name, k.photo, k.lookup, cell) } }
             }
         }
     }
@@ -311,18 +358,20 @@ private fun ConfigView(old: WConf?, onSave: (WConf) -> Unit) {
     val selected = remember { mutableStateListOf<WItem>().also { l -> old?.items?.let { l.addAll(it) } } }
     var action by remember { mutableStateOf(old?.action ?: "open") }
     var title by remember { mutableStateOf(old?.title ?: "אנשי קשר") }
-    var q by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf("all") }   // all | fav | tag:<name>
-    val list = Repo.contacts.filter { c ->
-        !c.noName && (q.isBlank() || c.name.contains(q.trim(), true)) && when {
-            source == "fav" -> c.starred
-            source.startsWith("tag:") -> source.removePrefix("tag:") in Store.tagsOf(c.lookup)
-            else -> true
-        }
-    }.sortedBy { c -> if (source == "all" && selected.any { it.lookup == c.lookup }) 0 else 1 }
+    var editing by remember { mutableStateOf<WItem?>(null) }       // a group being created / edited
+    val ed = editing
+    if (ed != null) {
+        GroupEditor(ed, onDone = { g ->
+            val i = selected.indexOfFirst { it.lookup == g.lookup }
+            if (i >= 0) selected[i] = g else selected.add(0, g)
+            editing = null
+        }, onDelete = { selected.removeAll { it.lookup == ed.lookup }; editing = null }, onCancel = { editing = null })
+        return
+    }
+    val groups = selected.filter { it.isGroup }
     Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding().navigationBarsPadding()) {
         Text("ווידג'ט אנשי קשר", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 22.dp, top = 18.dp))
-        Text(if (selected.size > 1) "${selected.size} אנשי קשר — כפתור אחד שנפתח לתיקייה" else "בחר איש קשר אחד או כמה",
+        Text(if (selected.size > 1 || groups.isNotEmpty()) "${selected.size} פריטים — כפתור אחד שנפתח לתיקייה" else "בחר איש קשר אחד או כמה, או צור קבוצה",
             fontSize = 13.sp, color = pal.sub, modifier = Modifier.padding(start = 22.dp, bottom = 8.dp))
         DayHeader("לחיצה על איש קשר")
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -334,6 +383,64 @@ private fun ConfigView(old: WConf?, onSave: (WConf) -> Unit) {
                 colors = TextFieldDefaults.colors(focusedContainerColor = pal.card, unfocusedContainerColor = pal.card,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         }
+        // groups: one button in the folder that opens to its own contacts
+        DayHeader("קבוצות")
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(groups, key = { it.lookup }) { g -> TagChip("👥 ${g.name} (${g.kids.size}) ✎", true) { editing = g } }
+            item { TagChip("+ קבוצה חדשה", false) { editing = WItem("grp:" + System.currentTimeMillis(), "", "", null) } }
+        }
+        ContactPicker(selected, Modifier.weight(1f))
+        Button(onClick = { onSave(WConf(selected.toList(), action, title.ifBlank { "אנשי קשר" })) }, enabled = selected.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp), shape = RoundedCornerShape(26.dp)) {
+            Text(if (selected.isEmpty()) "בחר לפחות איש קשר אחד" else "שמור", fontSize = 16.sp)
+        }
+    }
+}
+
+/** create / edit a group: its name and who is in it */
+@Composable
+private fun GroupEditor(g: WItem, onDone: (WItem) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) {
+    val pal = LocalPal.current
+    var name by remember { mutableStateOf(g.name) }
+    val kids = remember { mutableStateListOf<WItem>().also { it.addAll(g.kids) } }
+    val isNew = g.name.isBlank() && g.kids.isEmpty()
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding().navigationBarsPadding()) {
+        Text(if (isNew) "קבוצה חדשה" else "עריכת קבוצה", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 22.dp, top = 18.dp))
+        Text("כפתור אחד בתיקייה, שנפתח לאנשי הקשר שבחרת כאן", fontSize = 13.sp, color = pal.sub, modifier = Modifier.padding(start = 22.dp, bottom = 8.dp))
+        DayHeader("שם הקבוצה")
+        TextField(name, { name = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), singleLine = true, shape = RoundedCornerShape(20.dp),
+            placeholder = { Text("למשל: חברים") },
+            colors = TextFieldDefaults.colors(focusedContainerColor = pal.card, unfocusedContainerColor = pal.card,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+        DayHeader("מי בקבוצה (${kids.size})")
+        ContactPicker(kids, Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!isNew) TextButton(onClick = onDelete) { Text("מחק קבוצה", color = MissedRed) }
+            TextButton(onClick = onCancel) { Text("ביטול") }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = { onDone(g.copy(name = name.trim(), kids = kids.toList())) }, enabled = name.isNotBlank() && kids.isNotEmpty(),
+                modifier = Modifier.height(50.dp), shape = RoundedCornerShape(25.dp)) {
+                Text(when { name.isBlank() -> "תן שם לקבוצה"; kids.isEmpty() -> "בחר אנשי קשר"; else -> "שמור קבוצה" }, fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+/** pick contacts (from all / favorites / a tag, with search) into [selected] */
+@Composable
+private fun ContactPicker(selected: androidx.compose.runtime.snapshots.SnapshotStateList<WItem>, modifier: Modifier) {
+    val pal = LocalPal.current
+    var q by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf("all") }   // all | fav | tag:<name>
+    val list = Repo.contacts.filter { c ->
+        !c.noName && (q.isBlank() || c.name.contains(q.trim(), true)) && when {
+            source == "fav" -> c.starred
+            source.startsWith("tag:") -> source.removePrefix("tag:") in Store.tagsOf(c.lookup)
+            else -> true
+        }
+    }.sortedBy { c -> if (source == "all" && selected.any { it.lookup == c.lookup }) 0 else 1 }
+    Column(modifier) {
         DayHeader("בחירה מתוך")
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { TagChip("כל אנשי הקשר", source == "all") { source = "all" } }
@@ -371,10 +478,6 @@ private fun ConfigView(old: WConf?, onSave: (WConf) -> Unit) {
                     if (i != list.size - 1) RowDivider(64.dp)
                 }
             }
-        }
-        Button(onClick = { onSave(WConf(selected.toList(), action, title.ifBlank { "אנשי קשר" })) }, enabled = selected.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp), shape = RoundedCornerShape(26.dp)) {
-            Text(if (selected.isEmpty()) "בחר לפחות איש קשר אחד" else "שמור", fontSize = 16.sp)
         }
     }
 }

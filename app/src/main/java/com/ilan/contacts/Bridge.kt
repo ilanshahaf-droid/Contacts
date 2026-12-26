@@ -36,7 +36,10 @@ class InfoProvider : ContentProvider() {
     private fun ctx(): Context {
         val c = context!!.applicationContext
         val p = callingPackage
-        if (p == null || p !in ALLOWED) throw SecurityException("not allowed")
+        // the package name alone can be taken by any app: it must also be signed with exactly our signature
+        if (p == null || p !in ALLOWED ||
+            c.packageManager.checkSignatures(c.packageName, p) != android.content.pm.PackageManager.SIGNATURE_MATCH)
+            throw SecurityException("not allowed")
         Store.init(c)
         return c
     }

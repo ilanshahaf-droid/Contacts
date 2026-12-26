@@ -41,6 +41,16 @@ class InfoProvider : ContentProvider() {
         return c
     }
 
+    /** "transcript": "סדר יום" hands back the text of a call recording (key = the call) */
+    override fun call(method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? {
+        val c = ctx()
+        if (method == "transcript" && callingPackage == "com.ilan.reminders") {
+            Transcripts.save(c, extras?.getString("key").orEmpty(), extras?.getString("text").orEmpty())
+            return android.os.Bundle().apply { putBoolean("ok", true) }
+        }
+        return null
+    }
+
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor? {
         val c = ctx()
         return when (uri.pathSegments.firstOrNull()) {

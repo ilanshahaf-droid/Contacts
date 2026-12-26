@@ -208,11 +208,11 @@ class SpamScreeningService : CallScreeningService() {
 // ====================================================================== transcript from "סדר יום"
 
 /** the transcript of a call recording arrives here and is saved as that call's summary */
-class TranscriptReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, i: Intent) {
-        val key = i.getStringExtra("key") ?: return
-        val text = i.getStringExtra("text")?.trim().orEmpty()
-        if (text.isEmpty()) return
+/** a call's transcript handed back by "סדר יום" (through InfoProvider.call, only from allowed apps) */
+object Transcripts {
+    fun save(ctx: Context, key: String, text0: String) {
+        val text = text0.trim()
+        if (key.isEmpty() || text.isEmpty()) return
         Store.init(ctx.applicationContext)
         val old = Store.callNoteByKey(key)
         val mark = "🎙️ תמלול:"
@@ -389,6 +389,13 @@ object Daily {
         val c = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
         if (c.timeInMillis <= System.currentTimeMillis() + 60_000) c.add(Calendar.DAY_OF_YEAR, 1)
         runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.timeInMillis, pi) }
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        if (i.action != Intent.ACTION_BOOT_COMPLETED) return
+        runCatching { Daily.schedule(ctx.applicationContext) }
     }
 }
 

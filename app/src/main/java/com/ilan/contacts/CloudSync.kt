@@ -21,6 +21,14 @@ object CloudSync {
 
     private fun prefs(c: Context) = c.getSharedPreferences("cloud", Context.MODE_PRIVATE)
 
+    /** forget what was sent for a contact, so the next sync sends it again (e.g. a delete from the web was refused here) */
+    fun resend(c: Context, lookup: String) {
+        val sp = prefs(c)
+        val o = runCatching { org.json.JSONObject(sp.getString("hashes", "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
+        o.remove(lookup); sp.edit().putString("hashes", o.toString()).apply()
+        soon(c)
+    }
+
     fun status(c: Context): String {
         val t = prefs(c).getLong("ok", 0)
         val err = prefs(c).getString("err", "") ?: ""
@@ -119,7 +127,7 @@ object CloudSync {
                 if (kind != "edit" && kind != "delete") continue
                 val p = a.optJSONObject("payload") ?: JSONObject(); val lk = p.optString("lookup")
                 val ct = byLookup[lk]
-                val ok = ct != null && (if (kind == "delete") WebEdits.delete(c, ct) else WebEdits.edit(c, ct, p))
+                val ok = ct != null && (if (kind == "delete") DeleteAsk.ask(c, ct) else WebEdits.edit(c, ct, p))
                 if (!ok) forcePush += lk
                 touched = true
             }

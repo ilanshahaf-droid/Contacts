@@ -108,12 +108,52 @@ object CloudSync {
         return api ?: error("צריך להתחבר לסנכרון ב\"סדר יום\" (ובגרסה עדכנית)")
     }
 
+    /** only fills what this phone doesn't have yet — never replaces anything already here */
+    private fun restoreFromCloud(api: Api) {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val ct = JSONArray(api.call("GET", "/rest/v1/ct_contacts?select=lookup,tags,note"))
+        val calls = JSONArray(api.call("GET", "/rest/v1/ct_calls?select=key,note&note=neq."))
+        val meta = JSONArray(api.call("GET", "/rest/v1/ct_meta?select=key,value&key=in.(templates,spam,tags)"))
+        mainHandler.post {
+            try {
+                for (i in 0 until meta.length()) {
+                    val m = meta.getJSONObject(i); val v = m.optJSONArray("value") ?: continue
+                    val l = (0 until v.length()).map { v.optString(it) }.filter { it.isNotBlank() }
+                    when (m.optString("key")) {
+                        "templates" -> if (l.isNotEmpty()) Store.setTemplates(l)
+                        "spam" -> if (l.isNotEmpty()) Store.setSpam(l, true)
+                        "tags" -> l.forEach { Store.addTag(it) }
+                    }
+                }
+                for (i in 0 until ct.length()) {
+                    val o = ct.getJSONObject(i); val lk = o.optString("lookup"); if (lk.isEmpty()) continue
+                    val tags = o.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty()
+                    if (tags.isNotEmpty() && Store.tagsOf(lk).isEmpty()) Store.setTags(lk, tags)
+                    val note = o.optString("note")
+                    if (note.isNotBlank() && Store.note(lk).isBlank()) Store.setNote(lk, note)
+                }
+                for (i in 0 until calls.length()) {
+                    val o = calls.getJSONObject(i); val k = o.optString("key"); val n = o.optString("note")
+                    if (k.isNotEmpty() && n.isNotBlank() && Store.callNoteByKey(k).isBlank()) Store.setCallNoteKey(k, n)
+                }
+            } finally { done.countDown() }
+        }
+        done.await()
+    }
+
     private fun q(s: String) = "\"" + s.replace("\"", "\\\"") + "\""
     private fun inList(l: Collection<String>) = l.joinToString(",") { Uri.encode(q(it)) }
 
     private fun run(c: Context) {
         Store.init(c)
         val api = creds(c)
+
+        // 0) a fresh install (e.g. after the change of signing key): bring back tags, notes, call summaries, templates and
+        //    the spam list from the cloud BEFORE anything is sent, so an empty phone never overwrites the web copy
+        if (!prefs(c).contains("hashes") && !prefs(c).getBoolean("restored", false)) {
+            runCatching { restoreFromCloud(api) }
+            prefs(c).edit().putBoolean("restored", true).apply()
+        }
 
         // 1) web -> phone
         val acts = JSONArray(api.call("GET", "/rest/v1/ct_actions?select=*&order=id"))

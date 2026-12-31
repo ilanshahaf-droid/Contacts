@@ -10,6 +10,7 @@ object Ui {
     var tab by mutableStateOf("keypad")       // keypad | recent | all | fav
     val dialState = mutableStateOf("")       // number typed on the keypad
     var q by mutableStateOf("")
+    var rq by mutableStateOf("")               // search in the recent calls
     var recentFilter by mutableStateOf("all")  // all | missed | return | today | rec
     var tagFilter by mutableStateOf<String?>(null)
     var focusSearch by mutableIntStateOf(0)
@@ -21,7 +22,7 @@ object Ui {
     val recentList = androidx.compose.foundation.lazy.LazyListState()
     val returnList = androidx.compose.foundation.lazy.LazyListState()
     val favGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
-    var listKey = ""; var searchKey = ""; var recentKey = ""
+    var listKey = ""; var searchKey = ""; var recentKey = "all|"
 }
 
 sealed class Cmd {

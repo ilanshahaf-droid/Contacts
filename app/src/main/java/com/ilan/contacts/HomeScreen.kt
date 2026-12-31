@@ -372,6 +372,22 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
     val prevSeen = remember { Store.missedSeenAt() }
     LaunchedEffect(Unit) { Notifs.missedSeen(ctx.applicationContext) }
     BigHeader("אחרונים", "${Repo.calls.count { isToday(it.date) }} שיחות היום") { menu() }
+    // search: name, number (any part of it), the call's summary or the number's label
+    TextField(
+        value = Ui.rq, onValueChange = { Ui.rq = it },
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+        placeholder = { Text("חיפוש שם, מספר או סיכום שיחה") },
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = { if (Ui.rq.isNotEmpty()) IconButton(onClick = { Ui.rq = "" }) { Icon(Icons.Filled.Close, "נקה") } },
+        singleLine = true, shape = RoundedCornerShape(28.dp),
+        colors = TextFieldDefaults.colors(focusedContainerColor = pal.card, unfocusedContainerColor = pal.card,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
+    )
+    val rq = Ui.rq.trim()
+    val rqDigits = rq.filter { it.isDigit() }.let { d -> if (d.startsWith("972")) "0" + d.drop(3) else d }
+    fun hit(c: Call): Boolean = rq.isEmpty() || Repo.nameFor(c).contains(rq, true) ||
+        (rqDigits.length >= 2 && rq.none { it.isLetter() } && (c.number.filter { it.isDigit() }.contains(rqDigits) || ("0" + c.norm).contains(rqDigits))) ||
+        Store.callNote(c).contains(rq, true) || Repo.labelFor(c).contains(rq, true)
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val f = listOf("all" to "הכל", "missed" to "שלא נענו", "return" to (if (pending.isEmpty()) "להחזיר" else "להחזיר · ${pending.size}"),
             "today" to "היום", "rec" to "מוקלטות")
@@ -379,17 +395,19 @@ fun RecentTab(pending: List<Pending>, onContact: (String) -> Unit, onNumber: (St
     }
     Spacer(Modifier.height(4.dp))
     if (!Repo.loaded) return
-    if (Ui.recentFilter == "return") { ReturnList(pending, onContact, onNumber); return }
+    if (Ui.recentFilter == "return") { ReturnList(pending.filter { hit(it.last) }, onContact, onNumber); return }
     val list = when (Ui.recentFilter) {
         "missed" -> Repo.calls.filter { it.missed }
         "today" -> Repo.calls.filter { isToday(it.date) }
         "rec" -> Repo.calls.filter { Repo.recOf[it.id] != null }
         else -> Repo.calls
-    }.take(700)
+    }.filter { hit(it) }.take(700)
     val groups = groupCalls(list)
-    if (groups.isEmpty()) { EmptyText(if (Ui.recentFilter == "rec") "לא נמצאו שיחות מוקלטות\n(צריך לאשר גישה לקבצי שמע)" else "אין שיחות להצגה"); return }
+    if (groups.isEmpty()) { EmptyText(when { rq.isNotEmpty() -> "לא נמצאו שיחות ל\"$rq\""
+        Ui.recentFilter == "rec" -> "לא נמצאו שיחות מוקלטות\n(צריך לאשר גישה לקבצי שמע)"; else -> "אין שיחות להצגה" }); return }
     val byDay = groups.groupBy { dayLabel(it.first.date) }
-    LaunchedEffect(Ui.recentFilter) { if (Ui.recentKey != Ui.recentFilter) { Ui.recentKey = Ui.recentFilter; Ui.recentList.scrollToItem(0) } }
+    val listKey = Ui.recentFilter + "|" + rq
+    LaunchedEffect(listKey) { if (Ui.recentKey != listKey) { Ui.recentKey = listKey; Ui.recentList.scrollToItem(0) } }
     LazyColumn(Modifier.fillMaxSize(), state = Ui.recentList, contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
         byDay.forEach { (day, gs) ->
             item(key = "d$day") { DayHeader(day) }
